@@ -203,6 +203,54 @@ impl Transaction {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn oracle_volumes_are_encoded_signed_and_clear_signed() {
+        let signer =
+            TransactionSigner::from_private_key("11111111111111111111111111111111").unwrap();
+        let mut tx = Transaction {
+            version: TransactionVersion::V12,
+            actions: vec![Action::Price(crate::msgs::Price {
+                timestamp: 42,
+                asset: "BTC".into(),
+                price: 100.0,
+                buy_volume: 12.5,
+                sell_volume: 7.25,
+                meta: Default::default(),
+            })],
+            nonce: 43,
+            account: signer.public_key(),
+            signer: Default::default(),
+            signature: Default::default(),
+        };
+        tx.sign(&signer, SignatureDomain::Devnet).unwrap();
+        assert!(tx.verify(SignatureDomain::Devnet).unwrap());
+        let json = serde_json::to_value(&tx).unwrap();
+        assert_eq!(json["version"], 12);
+        assert_eq!(json["actions"][0]["px"]["bv"], 12.5);
+        assert_eq!(json["actions"][0]["px"]["sv"], 7.25);
+        let text = crate::transaction::ClearSignMessage::canonical_message(
+            SignatureDomain::Devnet,
+            tx.account,
+            tx.nonce,
+            &tx.actions,
+        )
+        .unwrap();
+        assert!(text.contains("Version: 12"));
+        assert!(text.contains("buy_volume=12.5 sell_volume=7.25"));
+        for buy in [true, false] {
+            let mut changed = tx.clone();
+            let Action::Price(price) = &mut changed.actions[0] else {
+                unreachable!()
+            };
+            if buy {
+                price.buy_volume += 1.0;
+            } else {
+                price.sell_volume += 1.0;
+            }
+            assert!(!changed.verify(SignatureDomain::Devnet).unwrap());
+        }
+    }
+
     use super::*;
     use crate::common::tif::TimeInForce;
     use crate::msgs::conditional::StopOrTP;
