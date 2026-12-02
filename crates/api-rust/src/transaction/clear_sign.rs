@@ -277,11 +277,18 @@ impl ClearSignMessage {
                 }
             }).collect::<Vec<_>>().join(",")
         ),
-        Action::DepthSnapshot(depth) => format!(
+        Action::DepthSnapshot(depth) => {
+            let canonical = {
+                let mut canonical = depth.clone();
+                canonical.canonicalize_wire();
+                canonical
+            };
+            format!(
             "DepthSnapshot stamp={} symbol={} reference_price={} log_min={} log_range={} bid_sizes={:?} ask_sizes={:?}",
-            depth.stamp, depth.symbol, depth.reference_price, depth.log_min,
-            depth.log_range, depth.bid_sizes, depth.ask_sizes,
-        ),
+            canonical.stamp, canonical.symbol, canonical.reference_price, canonical.log_min,
+            canonical.log_range, canonical.bid_sizes, canonical.ask_sizes,
+        )
+        },
         Action::ExternalFill(fill) => format!(
             "ExternalFill stamp={} account={} venue={} order_id={} side={} symbol={} amount={} price={} fees_usd={}",
             fill.stamp, fill.account, fill.venue, fill.order_id, fill.side, fill.symbol,

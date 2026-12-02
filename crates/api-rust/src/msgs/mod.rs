@@ -1,9 +1,9 @@
 pub mod depth_snapshot;
 pub use depth_snapshot::*;
-pub(crate) mod sdk_safe_f64;
 pub mod external_fill;
 pub mod external_order_state;
 pub mod rebates;
+pub(crate) mod sdk_safe_f64;
 pub use external_fill::*;
 pub use external_order_state::*;
 pub use rebates::*;
@@ -305,3 +305,5 @@ pub(crate) mod serde_pubkey_vec {
         }
     }
 }
+
+pub(crate) mod depth_fixed_point;

@@ -534,7 +534,7 @@ impl BulkWsClient {
         // Build + sign the transaction
         let mut tx = Transaction {
             version: crate::transaction::TransactionVersion::CURRENT,
-            actions: actions.iter().map(|a| a.clone().into()).collect(),
+            actions: actions.into_iter().map(Into::into).collect(),
             nonce,
             account,
             signer: signer.public_key(),
@@ -546,6 +546,17 @@ impl BulkWsClient {
                 .ok_or_else(|| eyre::eyre!("signature domain is required for signed requests"))?,
         )?;
 
+        self.submit_transaction(tx).await
+    }
+
+    /// Submit an already signed transaction and await the exchange response.
+    ///
+    /// # Arguments
+    /// * `tx` - Signed transaction whose actions and nonce are owned by the caller.
+    ///
+    /// # Returns
+    /// Exchange responses, or a serialization, transport, timeout, or exchange error.
+    pub async fn submit_transaction(&self, tx: Transaction) -> eyre::Result<Vec<Response>> {
         let request_id = self
             .next_request_id
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
