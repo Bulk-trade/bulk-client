@@ -8,8 +8,8 @@ use crate::msgs::risk::RiskConfigChange;
 use crate::msgs::subaccounts::{CreateSubAccount, RemoveSubAccount, RenameSubAccount, Transfer};
 use crate::msgs::{
     ActivateProtocolVersion, AddMarket, AgentWalletCreation, ApproveCommissionFee, Beacon,
-    CancelAll, CancelOrder, ConfigFunding, ConfigMakerRebateTier, Deposit, DkgFinished, DkgRound1,
-    ExternalFill, ExternalOrderState, Faucet, FrostWithdrawStart, HarvestProviderFees,
+    CancelAll, CancelOrder, ConfigFunding, ConfigMakerRebateTier, DepthSnapshot, Deposit, DkgFinished,
+    DkgRound1, ExternalFill, ExternalOrderState, Faucet, FrostWithdrawStart, HarvestProviderFees,
     InitializeVault, Join, LimitOrder, MarketAdmin, MarketOrder, Matrix, ModifyOrder,
     NonceCommitment, OnStart, OpaqueAction, PartialSignature, PreDepositCredit, Price,
     PricingAdmin, PythOracle, RebatePoolAllocation, RevokeCommissionFee, RevokePendingActivation,
@@ -254,6 +254,8 @@ pub enum Action {
     Rotate(Rotate),
     ExternalFill(ExternalFill),
     ExternalOrderState(ExternalOrderState),
+    /// Cumulative depth observation at SDK ordinal 73.
+    DepthSnapshot(DepthSnapshot),
 }
 
 macro_rules! dispatch {
@@ -338,6 +340,7 @@ macro_rules! dispatch {
             Action::Rotate($x) => $body,
             Action::ExternalFill($x) => $body,
             Action::ExternalOrderState($x) => $body,
+            Action::DepthSnapshot($x) => $body,
         }
     };
 }
@@ -838,3 +841,5 @@ impl_action_from!(OnStart, OnStart);
 impl_action_from!(RebatePoolAllocation, RebatePoolAllocation);
 impl_action_from!(ExternalFill, ExternalFill);
 impl_action_from!(ExternalOrderState, ExternalOrderState);
+
+impl_action_from!(DepthSnapshot, DepthSnapshot);

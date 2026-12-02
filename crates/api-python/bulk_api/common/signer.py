@@ -411,6 +411,17 @@ class TransactionSigner:
                     TransactionSigner.write_f64(transfer["marginAmount"]),
                     b'\x00' if symbol is None else b'\x01' + TransactionSigner.write_string(symbol),
                 ])
+            case {"depthSnapshot": depth}:
+                parts = [TransactionSigner.write_u32(73),
+                         TransactionSigner.write_u64(depth["stamp"]),
+                         TransactionSigner.write_string(depth["symbol"])]
+                for field in ["reference_price", "log_min", "log_range"]:
+                    parts.append(struct.pack('<d', depth[field]))
+                for field in ["bid_sizes", "ask_sizes"]:
+                    sizes = depth[field]
+                    parts.append(TransactionSigner.write_u64(len(sizes)))
+                    parts.extend(struct.pack('<d', size) for size in sizes)
+                return b''.join(parts)
             case {"externalFill": report} | {"externalOrderState": report}:
                 is_fill = "externalFill" in action
                 side = {"Buy": 0, "Sell": 1}[report["side"]]

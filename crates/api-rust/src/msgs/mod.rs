@@ -1,3 +1,5 @@
+pub mod depth_snapshot;
+pub use depth_snapshot::*;
 pub(crate) mod sdk_safe_f64;
 pub mod external_fill;
 pub mod external_order_state;
