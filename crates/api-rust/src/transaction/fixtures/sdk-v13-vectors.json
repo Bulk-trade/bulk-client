@@ -1,5 +1,6 @@
 {
-  "sdk_revision": "a67b19f542fa32fd4bfe7843072d38b848fe11fa",
+  "sdk_revision": "22f5fa1d1f928258c9e976dedb11a1f1f0115f45",
+  "signing_selection": "SDK V13 automatic",
   "vectors": [
     {
       "actions": [
@@ -14,10 +15,9 @@
           }
         }
       ],
-      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nVersion: 13\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 58acf844f13d990a256eb08ebe7b43731485d38b0fbf143d04130cf27eec9af8\n[0] UpdateRiskConfig settle_ccy=USD maxdeficit=100.00000000 volume_scaler=1.50000000 margin_buffer=0.05000000 corr_discount=0.75000000 cascade_factor=0.25000000\n",
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 85ca23ce8e1d8f6f38083b7306ce2dae82dbf2ceb8b305dd5a86ef113737381e\n[0] UpdateRiskConfig settle_ccy=USD maxdeficit=100.00000000 volume_scaler=1.50000000 margin_buffer=0.05000000 corr_discount=0.75000000 cascade_factor=0.25000000\n",
       "name": "risk-policy",
-      "signable_hex": "0d00000001000000000000002700000003000000000000005553440000000000005940000000000000f83f9a9999999999a93f000000000000e83f000000000000d03f2a00000000000000000000000000000000000000000000000000000000000000000000000000000003",
-      "version": 13
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e730701000000000000002700000003000000000000005553440000000000005940000000000000f83f9a9999999999a93f000000000000e83f000000000000d03f2a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
     },
     {
       "actions": [
@@ -30,10 +30,9 @@
           }
         }
       ],
-      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nVersion: 13\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 32e88761e72805d3dbc37e9090f4abe2d97d73f8b33321bbae2d3869b2f199dd\n[0] UserAdmin pubkey=11111111111111111111111111111111 maxorders=Some(17) globalMaxorders=Some(23) disabled=None\n",
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 40d9c413ed73a76632b17f6dccb153ed83a663a2f5b173360acccaa486ac3215\n[0] UserAdmin pubkey=11111111111111111111111111111111 maxorders=Some(17) globalMaxorders=Some(23)\n",
       "name": "user-admin-None",
-      "signable_hex": "0d0000000100000000000000410000000000000000000000000000000000000000000000000000000000000000000000011100000000000000011700000000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003",
-      "version": 13
+      "signable_hex": "01000000000000004100000000000000000000000000000000000000000000000000000000000000000000000111000000000000000117000000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
     },
     {
       "actions": [
@@ -46,10 +45,9 @@
           }
         }
       ],
-      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nVersion: 13\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 420ab4b3e64519b266d8a04ba0911d5f497166a1b61cc73181a0ff4f3d9b78f6\n[0] UserAdmin pubkey=11111111111111111111111111111111 maxorders=Some(17) globalMaxorders=Some(23) disabled=Some(false)\n",
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 12a9bed615f26e06ea79e6cae6bdfd8bee7d3d65ebf9e6a666367beec210ddbc\n[0] UserAdmin pubkey=11111111111111111111111111111111 maxorders=Some(17) globalMaxorders=Some(23) disabled=Some(false)\n",
       "name": "user-admin-False",
-      "signable_hex": "0d000000010000000000000041000000000000000000000000000000000000000000000000000000000000000000000001110000000000000001170000000000000001002a00000000000000000000000000000000000000000000000000000000000000000000000000000003",
-      "version": 13
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e7307010000000000000041000000000000000000000000000000000000000000000000000000000000000000000001110000000000000001170000000000000001002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
     },
     {
       "actions": [
@@ -62,10 +60,9 @@
           }
         }
       ],
-      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nVersion: 13\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: d7401c3874547012c8020ba485eab645f5c72b503fc102ad88bc3aacebb89644\n[0] UserAdmin pubkey=11111111111111111111111111111111 maxorders=Some(17) globalMaxorders=Some(23) disabled=Some(true)\n",
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: f86ffae1854fd2156be7444f4d873b58ca4f01b5fd6822c411e0d54f3497fde5\n[0] UserAdmin pubkey=11111111111111111111111111111111 maxorders=Some(17) globalMaxorders=Some(23) disabled=Some(true)\n",
       "name": "user-admin-True",
-      "signable_hex": "0d000000010000000000000041000000000000000000000000000000000000000000000000000000000000000000000001110000000000000001170000000000000001012a00000000000000000000000000000000000000000000000000000000000000000000000000000003",
-      "version": 13
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e7307010000000000000041000000000000000000000000000000000000000000000000000000000000000000000001110000000000000001170000000000000001012a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
     },
     {
       "actions": [
@@ -79,10 +76,9 @@
           }
         }
       ],
-      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nVersion: 13\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 3d8092c7c62bf8d3f6d79369c27b625e55685bb6eccdf22f29ec1fede05caf84\n[0] Rotate category=Router mode=Replace keys=11111111111111111111111111111111\n",
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: a1014fb44123311dbdd25bbbdd3b233d201491dacfdebb32d7ce81ebc3085b81\n[0] Rotate category=Router mode=Replace keys=11111111111111111111111111111111\n",
       "name": "router-rotation",
-      "signable_hex": "0d0000000100000000000000460000000300000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003",
-      "version": 13
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e73070100000000000000460000000300000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
     },
     {
       "actions": [
@@ -92,10 +88,9 @@
           }
         }
       ],
-      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nVersion: 13\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 2bd2a33fbe44ebc2b8d06aa658a99649380fb7738dd703345d028bfb63e7270d\n[0] OnStart mode=PostOnly\n",
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: e2fe0157638b1b63a2e25f60772aa8bdcf7a86838df16bf4d6fc3153ff87ec43\n[0] OnStart mode=PostOnly\n",
       "name": "on-start-PostOnly",
-      "signable_hex": "0d000000010000000000000043000000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003",
-      "version": 13
+      "signable_hex": "010000000000000043000000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
     },
     {
       "actions": [
@@ -105,10 +100,9 @@
           }
         }
       ],
-      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nVersion: 13\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 951c0dc97c59ecd8cb69f7ad0fe526e1ebe508e7f4034342903556e40855bb1d\n[0] OnStart mode=All\n",
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 0be1c7f16ca6005c5f190601836ee66fd2e7c0f8a6f1003af7ec0846ec9262fc\n[0] OnStart mode=All\n",
       "name": "on-start-All",
-      "signable_hex": "0d000000010000000000000043000000010000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003",
-      "version": 13
+      "signable_hex": "010000000000000043000000010000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
     },
     {
       "actions": [
@@ -121,10 +115,9 @@
           }
         }
       ],
-      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nVersion: 13\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 35a0ccdf3a69ce1be0425a9ae1893b067eb305d0a3f8161e920cd2a66ff8fdd2\n[0] RebatePoolAllocation allocations=BTC-USD:1.234567,ETH-USD:0.000000\n",
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 2e4a4aff1860da34129160fca0b0e540d9a8737d3ac0742877d65018cd7a65eb\n[0] RebatePoolAllocation allocations=BTC-USD:1.234567,ETH-USD:0.000000\n",
       "name": "rebate-reserves",
-      "signable_hex": "0d000000010000000000000045000000020000000000000007000000000000004254432d55534487d612000000000007000000000000004554482d55534400000000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003",
-      "version": 13
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e7306010000000000000045000000020000000000000007000000000000004254432d55534487d612000000000007000000000000004554482d55534400000000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
     },
     {
       "actions": [
@@ -142,10 +135,9 @@
           }
         }
       ],
-      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nVersion: 13\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: b29b69a85757544fb5b6e020636ab66b34d9d8ba84e0d84d79cb5220d347ad86\n[0] ExternalFill stamp=123 account=11111111111111111111111111111111 venue=EXT order_id=11111111111111111111111111111111 side=Buy symbol=FX-BTC-USD-EXT amount=0.25 price=100000 fees_usd=1.5\n",
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 12b41471700c2e4326e1f0be5c9c0bf34c66a2b5c32cbfce4821ecdf333f7479\n[0] ExternalFill stamp=123 account=11111111111111111111111111111111 venue=EXT order_id=11111111111111111111111111111111 side=Buy symbol=FX-BTC-USD-EXT amount=0.25 price=100000 fees_usd=1.5\n",
       "name": "external-fill",
-      "signable_hex": "0d0000000100000000000000470000007b00000000000000000000000000000000000000000000000000000000000000000000000000000003000000000000004558540000000000000000000000000000000000000000000000000000000000000000000e0000000000000046582d4254432d5553442d45585440787d010000000000a0724e1809000080d1f008000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003",
-      "version": 13
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e73070100000000000000470000007b00000000000000000000000000000000000000000000000000000000000000000000000000000003000000000000004558540000000000000000000000000000000000000000000000000000000000000000000e0000000000000046582d4254432d5553442d45585440787d010000000000a0724e1809000080d1f008000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
     },
     {
       "actions": [
@@ -165,10 +157,9 @@
           }
         }
       ],
-      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nVersion: 13\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 10dd19f4e1135d3041f00e4eb32ddb98c947918f78e04ced24c1b4ceb72ac32f\n[0] ExternalOrderState stamp=124 account=11111111111111111111111111111111 order_id=11111111111111111111111111111111 side=Sell symbol=FX-SOL-USD-EXT price=150 vwap=149.5 amount=2 amount_done=1 status=PartiallyFilled reason=Some(\"IOC remainder cancelled\")\n",
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 9e9de934f9c454f027bfde8a4dc0828228e4dc9f997fd18b0554a5a081b82102\n[0] ExternalOrderState stamp=124 account=11111111111111111111111111111111 order_id=11111111111111111111111111111111 side=Sell symbol=FX-SOL-USD-EXT price=150 vwap=149.5 amount=2 amount_done=1 status=PartiallyFilled reason=Some(\"IOC remainder cancelled\")\n",
       "name": "external-order-state",
-      "signable_hex": "0d0000000100000000000000480000007c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010e0000000000000046582d534f4c2d5553442d45585400d6117e0300000080e5167b0300000000c2eb0b0000000000e1f5050000000006000000011700000000000000494f432072656d61696e6465722063616e63656c6c65642a00000000000000000000000000000000000000000000000000000000000000000000000000000003",
-      "version": 13
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e73070100000000000000480000007c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010e0000000000000046582d534f4c2d5553442d45585400d6117e0300000080e5167b0300000000c2eb0b0000000000e1f5050000000006000000011700000000000000494f432072656d61696e6465722063616e63656c6c65642a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
     },
     {
       "actions": [
@@ -196,10 +187,459 @@
           }
         }
       ],
-      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nVersion: 13\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 335a17a9992a95b9b548dccf716ef8eaea7eff2f79cbc9b60233c4d48bc1120e\n[0] MultisigPropose 11111111111111111111111111111111 nested=2 life=None\n[0.0] UserAdmin pubkey=11111111111111111111111111111111 maxorders=None globalMaxorders=None disabled=Some(true)\n[0.1] RebatePoolAllocation allocations=BTC-USD:5.000000\n",
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 4228ae391602c993448c8e30bdca352ba9d273f9f4e349b62a44ffe0ae8ebdee\n[0] MultisigPropose 11111111111111111111111111111111 nested=2 life=None\n[0.0] UserAdmin pubkey=11111111111111111111111111111111 maxorders=None globalMaxorders=None disabled=Some(true)\n[0.1] RebatePoolAllocation allocations=BTC-USD:5.000000\n",
       "name": "nested-admin",
-      "signable_hex": "0d00000001000000000000001f000000000000000000000000000000000000000000000000000000000000000000000002000000000000004100000000000000000000000000000000000000000000000000000000000000000000000000010145000000010000000000000007000000000000004254432d555344404b4c0000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003",
-      "version": 13
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e730701000000000000001f000000000000000000000000000000000000000000000000000000000000000000000002000000000000004100000000000000000000000000000000000000000000000000000000000000000000000000010145000000010000000000000007000000000000004254432d555344404b4c0000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "actions": [
+        {
+          "faucet": {
+            "u": "11111111111111111111111111111111"
+          }
+        }
+      ],
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: b1b22ceb1813872331076461055f94512f0f0bdb9064e6561cf3b9589b31d734\n[0] Faucet user=11111111111111111111111111111111 amount=-\n",
+      "name": "legacy-faucet",
+      "signable_hex": "0100000000000000100000000000000000000000000000000000000000000000000000000000000000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "actions": [
+        {
+          "l": {
+            "b": true,
+            "c": "BTC-USD",
+            "i": false,
+            "px": 50000.0,
+            "r": false,
+            "sz": 1.0,
+            "tif": "ALO"
+          }
+        }
+      ],
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 72ceee8b26e24284145e46d7903e844860b949749485b69a567d26b236c21472\n[0] Limit BTC-USD Buy px=50000.00000000 sz=1.00000000 tif=ALO ro=false iso=false\n",
+      "name": "legacy-limit",
+      "signable_hex": "01000000000000000100000007000000000000004254432d55534401005039278c04000000e1f505000000000200000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "actions": [
+        {
+          "l": {
+            "b": true,
+            "c": "BTC-USD",
+            "i": false,
+            "px": 50000.0,
+            "r": false,
+            "sz": 1.0,
+            "tif": "ALO"
+          }
+        },
+        {
+          "m": {
+            "b": true,
+            "c": "BTC-USD",
+            "i": false,
+            "r": false,
+            "slippage": 25.0,
+            "sz": 1.0
+          }
+        }
+      ],
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 2\nSignable-Hash: 5cc6f4161b6adbfa3efdd13701f647762236e0c4da1e8d972f8af128a20cdcef\n[0] Limit BTC-USD Buy px=50000.00000000 sz=1.00000000 tif=ALO ro=false iso=false\n[1] Market BTC-USD Buy sz=1.00000000 ro=false iso=false slippage=25.00000000bps\n",
+      "name": "schema2-slippage",
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e730202000000000000000100000007000000000000004254432d55534401005039278c04000000e1f50500000000020000000000000000000007000000000000004254432d5553440100e1f505000000000000000100f90295000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "actions": [
+        {
+          "m": {
+            "b": true,
+            "c": "BTC-USD",
+            "i": false,
+            "r": false,
+            "slippage": 25.0,
+            "sz": 1.0
+          }
+        },
+        {
+          "l": {
+            "b": true,
+            "builderCode": {
+              "fee": 5,
+              "to": "11111111111111111111111111111111"
+            },
+            "c": "BTC-USD",
+            "i": false,
+            "px": 50000.0,
+            "r": false,
+            "sz": 1.0,
+            "tif": "ALO"
+          }
+        }
+      ],
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 2\nSignable-Hash: 368a76bc217eb02fbbf45eeb85601238c256ee5fd9bb44e2a1797cfd5510edba\n[0] Market BTC-USD Buy sz=1.00000000 ro=false iso=false slippage=25.00000000bps\n[1] Limit BTC-USD Buy px=50000.00000000 sz=1.00000000 tif=ALO ro=false iso=false\n",
+      "name": "schema3-builder-precedence",
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e730302000000000000000000000007000000000000004254432d5553440100e1f505000000000000000100f90295000000000100000007000000000000004254432d55534401005039278c04000000e1f50500000000020000000000010000000000000000000000000000000000000000000000000000000000000000052a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "actions": [
+        {
+          "l": {
+            "b": true,
+            "c": "BTC-USD",
+            "i": false,
+            "px": 50000.0,
+            "r": false,
+            "sz": 1.0,
+            "tif": "ALO"
+          }
+        },
+        {
+          "m": {
+            "b": true,
+            "c": "BTC-USD",
+            "i": false,
+            "r": false,
+            "slippage": 25.0,
+            "sz": 1.0
+          }
+        },
+        {
+          "l": {
+            "b": true,
+            "builderCode": {
+              "fee": 5,
+              "to": "11111111111111111111111111111111"
+            },
+            "c": "BTC-USD",
+            "i": false,
+            "px": 50000.0,
+            "r": false,
+            "sz": 1.0,
+            "tif": "ALO"
+          }
+        },
+        {
+          "st": {
+            "c": "BTC-USD",
+            "d": true,
+            "i": false,
+            "lim": null,
+            "sz": 1.0,
+            "tr": 51000.0
+          }
+        }
+      ],
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 4\nSignable-Hash: b9e5c602022029f04d0ce719ef7cfba521ad52ab24bb41b15ef3e3055b3a4a2d\n[0] Limit BTC-USD Buy px=50000.00000000 sz=1.00000000 tif=ALO ro=false iso=false\n[1] Market BTC-USD Buy sz=1.00000000 ro=false iso=false slippage=25.00000000bps\n[2] Limit BTC-USD Buy px=50000.00000000 sz=1.00000000 tif=ALO ro=false iso=false\n[3] Stop BTC-USD Above thresh=51000.00000000 sz=1.00000000 limit=-\n",
+      "name": "schema4-conditionals",
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e730404000000000000000100000007000000000000004254432d55534401005039278c04000000e1f50500000000020000000000000000000007000000000000004254432d5553440100e1f505000000000000000100f90295000000000100000007000000000000004254432d55534401005039278c04000000e1f50500000000020000000000010000000000000000000000000000000000000000000000000000000000000000050500000007000000000000004254432d5553440100e1f505000000000038b06fa3040000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "actions": [
+        {
+          "px": {
+            "bv": -0.0,
+            "c": "BTC-USD",
+            "px": 50000.0,
+            "sv": 0.0,
+            "t": 42
+          }
+        }
+      ],
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: bad70df8aafdb219dd61f2f138f5ba6477ce84ab7b6411e6036cac09b27f3ae6\n[0] Price asset=BTC-USD px=50000.00000000 ts=42 buy_volume=-0 sell_volume=0\n",
+      "name": "schema6-negative-zero-volumes",
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e730601000000000000000b0000002a0000000000000007000000000000004254432d55534400000000006ae840000000000000008000000000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "actions": [
+        {
+          "rotate": {
+            "category": "oracle",
+            "keys": [
+              "11111111111111111111111111111111"
+            ],
+            "mode": "append"
+          }
+        },
+        {
+          "userAdmin": {
+            "pubkey": "11111111111111111111111111111111"
+          }
+        }
+      ],
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 2\nSignable-Hash: a316cb47ae4138e86fa5117fde9f5f482cbb37cbc86144bead4c77e33bdabe17\n[0] Rotate category=Oracle mode=Append keys=11111111111111111111111111111111\n[1] UserAdmin pubkey=11111111111111111111111111111111 maxorders=None globalMaxorders=None\n",
+      "name": "schema6-legacy-user-admin",
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e730602000000000000004600000001000000010000000100000000000000000000000000000000000000000000000000000000000000000000000000000041000000000000000000000000000000000000000000000000000000000000000000000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "actions": [
+        {
+          "depthSnapshot": {
+            "ask_sizes": [
+              0.0,
+              1.0,
+              3.0
+            ],
+            "bid_sizes": [
+              0.0,
+              0.123456789,
+              2.0
+            ],
+            "log_min": -0.6931471805599453,
+            "log_range": 2.772588722239781,
+            "reference_price": 50000.123456789,
+            "stamp": 42,
+            "symbol": "BTC-USD"
+          }
+        }
+      ],
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 251a5b9417935486c59fbcb54bf8cee88f152131c8796d2e05d0de47093c39a6\n[0] DepthSnapshot stamp=42 symbol=BTC-USD reference_price=50000.12345679 log_min=-0.69314718 log_range=2.77258872 bid_sizes=[0.0, 0.12345679, 2.0] ask_sizes=[0.0, 1.0, 3.0]\n",
+      "name": "schema7-depth",
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e73070100000000000000490000002a0000000000000007000000000000004254432d5553444fb1f5278c0400006257defbffffffff78a2861000000000030000000000000000000000000000004f61bc000000000000c2eb0b000000000300000000000000000000000000000000e1f5050000000000a3e111000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "actions": [
+        {
+          "userAdmin": {
+            "pubkey": "11111111111111111111111111111111"
+          }
+        },
+        {
+          "l": {
+            "b": true,
+            "c": "BTC-USD",
+            "i": false,
+            "px": 50000.0,
+            "r": false,
+            "sz": 1.0,
+            "tif": "ALO"
+          }
+        },
+        {
+          "depthSnapshot": {
+            "ask_sizes": [
+              0.0,
+              1.0,
+              3.0
+            ],
+            "bid_sizes": [
+              0.0,
+              0.123456789,
+              2.0
+            ],
+            "log_min": -0.6931471805599453,
+            "log_range": 2.772588722239781,
+            "reference_price": 50000.123456789,
+            "stamp": 42,
+            "symbol": "BTC-USD"
+          }
+        }
+      ],
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 3\nSignable-Hash: ea58812150d31e66a1450e7a08790eaf303eb46bd6830056596664c3f444da6d\n[0] UserAdmin pubkey=11111111111111111111111111111111 maxorders=None globalMaxorders=None\n[1] Limit BTC-USD Buy px=50000.00000000 sz=1.00000000 tif=ALO ro=false iso=false\n[2] DepthSnapshot stamp=42 symbol=BTC-USD reference_price=50000.12345679 log_min=-0.69314718 log_range=2.77258872 bid_sizes=[0.0, 0.12345679, 2.0] ask_sizes=[0.0, 1.0, 3.0]\n",
+      "name": "schema7-default-fields",
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e730703000000000000004100000000000000000000000000000000000000000000000000000000000000000000000000000100000007000000000000004254432d55534401005039278c04000000e1f5050000000002000000000000490000002a0000000000000007000000000000004254432d5553444fb1f5278c0400006257defbffffffff78a2861000000000030000000000000000000000000000004f61bc000000000000c2eb0b000000000300000000000000000000000000000000e1f5050000000000a3e111000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "actions": [
+        {
+          "rotate": {
+            "category": "oracle",
+            "keys": [
+              "11111111111111111111111111111111"
+            ],
+            "mode": "append"
+          }
+        },
+        {
+          "trig": {
+            "actions": [
+              {
+                "m": {
+                  "b": true,
+                  "c": "BTC-USD",
+                  "i": false,
+                  "r": false,
+                  "slippage": 25.0,
+                  "sz": 1.0
+                }
+              },
+              {
+                "l": {
+                  "b": true,
+                  "builderCode": {
+                    "fee": 5,
+                    "to": "11111111111111111111111111111111"
+                  },
+                  "c": "BTC-USD",
+                  "i": false,
+                  "px": 50000.0,
+                  "r": false,
+                  "sz": 1.0,
+                  "tif": "ALO"
+                }
+              },
+              {
+                "depthSnapshot": {
+                  "ask_sizes": [
+                    0.0,
+                    1.0,
+                    3.0
+                  ],
+                  "bid_sizes": [
+                    0.0,
+                    0.123456789,
+                    2.0
+                  ],
+                  "log_min": -0.6931471805599453,
+                  "log_range": 2.772588722239781,
+                  "reference_price": 50000.123456789,
+                  "stamp": 42,
+                  "symbol": "BTC-USD"
+                }
+              }
+            ],
+            "c": "BTC-USD",
+            "d": true,
+            "tr": 50000.0
+          }
+        }
+      ],
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 2\nSignable-Hash: 17530bae95db5b153df34f4bf8b6486d7936d660dedaeadae29d6ad561b66751\n[0] Rotate category=Oracle mode=Append keys=11111111111111111111111111111111\n[1] Trigger BTC-USD Above thresh=50000.00000000 nested=3\n",
+      "name": "schema7-nested-precedence",
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e73070200000000000000460000000100000001000000010000000000000000000000000000000000000000000000000000000000000000000000000000000800000007000000000000004254432d55534401005039278c04000003000000000000000000000007000000000000004254432d5553440100e1f505000000000000000100f90295000000000100000007000000000000004254432d55534401005039278c04000000e1f5050000000002000000000001000000000000000000000000000000000000000000000000000000000000000005490000002a0000000000000007000000000000004254432d5553444fb1f5278c0400006257defbffffffff78a2861000000000030000000000000000000000000000004f61bc000000000000c2eb0b000000000300000000000000000000000000000000e1f5050000000000a3e111000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "actions": [
+        {
+          "liq": {
+            "cross_exposure": 15000000.0,
+            "instruments": [
+              {
+                "apply_reserve": true,
+                "max_adl_notional": 0.0,
+                "max_adl_percent": 0.0,
+                "max_exposure": 10000000.0,
+                "reserve": 50.0,
+                "rfactor": 0.25,
+                "symbol": "BTC-USD",
+                "volume_min": 1.0,
+                "volume_percent": 5.0,
+                "volume_rampup": 0
+              }
+            ],
+            "scoring_skew": 0.5,
+            "toxicity": 0.0
+          }
+        }
+      ],
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 608a17734a6cc96e374ebf86ccba66b4fe3247292f6743f3637d46d2547d8696\n[0] UpdateLiquidatorConfig cross_exposure=15000000.00000000 scoring_skew=0.50000000 toxicity=0.00000000 urgency_size_fraction=0.25000000 sweep_sds=2.00000000 price_to_sweep=false instruments=1\n",
+      "name": "liquidator-zero-cost",
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e730501000000000000002b00000000000000389c6c41000000000000e03f0000000000000000000000000000d03f000000000000004000010000000000000007000000000000004254432d555344000000003c0000000000000000000000d01263410000000000004940000000000000d03f0000000000001440000000000000f03f0000000000000000000000000000594000000000000000000000000000000000012a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "actions": [
+        {
+          "liq": {
+            "cross_exposure": 15000000.0,
+            "instruments": [
+              {
+                "apply_reserve": true,
+                "max_adl_notional": 0.0,
+                "max_adl_percent": 0.0,
+                "max_exposure": 10000000.0,
+                "reserve": 50.0,
+                "rfactor": 0.25,
+                "settlement_cost": -0.0,
+                "symbol": "BTC-USD",
+                "volume_min": 1.0,
+                "volume_percent": 5.0,
+                "volume_rampup": 0
+              }
+            ],
+            "scoring_skew": 0.5,
+            "toxicity": 0.0
+          }
+        }
+      ],
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: 6d4efd5a5368145a41e8d648d7dc9be7f058fbe99539c3c469dd371400b2fa3b\n[0] UpdateLiquidatorConfig cross_exposure=15000000.00000000 scoring_skew=0.50000000 toxicity=0.00000000 urgency_size_fraction=0.25000000 sweep_sds=2.00000000 price_to_sweep=false instruments=1\n",
+      "name": "liquidator-negative-zero-cost",
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e730701000000000000002b00000000000000389c6c41000000000000e03f0000000000000000000000000000d03f000000000000004000010000000000000007000000000000004254432d555344000000003c0000000000000000000000d01263410000000000004940000000000000d03f0000000000001440000000000000f03f00000000000000000000000000005940000000000000000000000000000000000100000000000000802a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "actions": [
+        {
+          "liq": {
+            "cross_exposure": 15000000.0,
+            "instruments": [
+              {
+                "apply_reserve": true,
+                "max_adl_notional": 0.0,
+                "max_adl_percent": 0.0,
+                "max_exposure": 10000000.0,
+                "reserve": 50.0,
+                "rfactor": 0.25,
+                "settlement_cost": 12.5,
+                "symbol": "BTC-USD",
+                "volume_min": 1.0,
+                "volume_percent": 5.0,
+                "volume_rampup": 0
+              }
+            ],
+            "scoring_skew": 0.5,
+            "toxicity": 0.0
+          }
+        }
+      ],
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 1\nSignable-Hash: e8d9ae9d37d61050dedb41d43de3b1062007cf5f377eebef86e8cdef6c8696b4\n[0] UpdateLiquidatorConfig cross_exposure=15000000.00000000 scoring_skew=0.50000000 toxicity=0.00000000 urgency_size_fraction=0.25000000 sweep_sds=2.00000000 price_to_sweep=false instruments=1\n",
+      "name": "liquidator-settlement-cost",
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e730701000000000000002b00000000000000389c6c41000000000000e03f0000000000000000000000000000d03f000000000000004000010000000000000007000000000000004254432d555344000000003c0000000000000000000000d01263410000000000004940000000000000d03f0000000000001440000000000000f03f00000000000000000000000000005940000000000000000000000000000000000100000000000029402a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "actions": [
+        {
+          "liq": {
+            "cross_exposure": 15000000.0,
+            "instruments": [
+              {
+                "apply_reserve": true,
+                "max_adl_notional": 0.0,
+                "max_adl_percent": 0.0,
+                "max_exposure": 10000000.0,
+                "reserve": 50.0,
+                "rfactor": 0.25,
+                "symbol": "BTC-USD",
+                "volume_min": 1.0,
+                "volume_percent": 5.0,
+                "volume_rampup": 0
+              }
+            ],
+            "scoring_skew": 0.5,
+            "toxicity": 0.0
+          }
+        },
+        {
+          "depthSnapshot": {
+            "ask_sizes": [
+              0.0,
+              1.0,
+              3.0
+            ],
+            "bid_sizes": [
+              0.0,
+              0.123456789,
+              2.0
+            ],
+            "log_min": -0.6931471805599453,
+            "log_range": 2.772588722239781,
+            "reference_price": 50000.123456789,
+            "stamp": 42,
+            "symbol": "BTC-USD"
+          }
+        }
+      ],
+      "clear_sign": "Bulk Exchange Transaction\nNetwork: devnet\nAccount: 11111111111111111111111111111111\nNonce: 42\nActions: 2\nSignable-Hash: c9b04e0ec844545d1d76067ef455841d5e59f63bc98eedb20409a11829320142\n[0] UpdateLiquidatorConfig cross_exposure=15000000.00000000 scoring_skew=0.50000000 toxicity=0.00000000 urgency_size_fraction=0.25000000 sweep_sds=2.00000000 price_to_sweep=false instruments=1\n[1] DepthSnapshot stamp=42 symbol=BTC-USD reference_price=50000.12345679 log_min=-0.69314718 log_range=2.77258872 bid_sizes=[0.0, 0.12345679, 2.0] ask_sizes=[0.0, 1.0, 3.0]\n",
+      "name": "liquidator-schema7-sibling",
+      "signable_hex": "ffffffffffffffff62756c6b2d616374696f6e730702000000000000002b00000000000000389c6c41000000000000e03f0000000000000000000000000000d03f000000000000004000010000000000000007000000000000004254432d555344000000003c0000000000000000000000d01263410000000000004940000000000000d03f0000000000001440000000000000f03f0000000000000000000000000000594000000000000000000000000000000000010000000000000000490000002a0000000000000007000000000000004254432d5553444fb1f5278c0400006257defbffffffff78a2861000000000030000000000000000000000000000004f61bc000000000000c2eb0b000000000300000000000000000000000000000000e1f5050000000000a3e111000000002a00000000000000000000000000000000000000000000000000000000000000000000000000000003"
     }
   ]
 }

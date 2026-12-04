@@ -61,9 +61,16 @@ Pricing JSON now uses `oracleSource`, accepting a name (`"Pyth"`, `"Bulk"`, or
 `"both"` value remain accepted. Rust uses `PricingAdmin::oracle_source` and
 combines sources with `OracleSource::Bulk | OracleSource::BIP`.
 
-Transactions created by this client use numeric `version: 12`. Signing bytes are
-`version_le_u32 || bincode(actions) || nonce_le_u64 || account_bytes || signature_domain_u8`.
-Only V12 is accepted by the client; the SDK and server retain V11 compatibility.
+Transactions omit the `version` field. Rust and Python select the highest required
+signing schema across the complete action tree, matching SDK V13. Plain faucet and
+limit-order transactions retain legacy bytes. Slippage selects schema 2, builder
+codes schema 3, leaf conditionals schema 4, and liquidator configuration schema 5.
+ISO transfers, nonzero oracle volumes, rebates, and non-router rotation select
+schema 6. V13 risk policy, account enablement (`disabled` present, including false),
+router rotation, external reports, depth snapshots, and nonzero liquidation
+settlement costs select schema 7. Negative-zero extension fields count as nonzero bits.
+Schemas 2–7 prefix their action layout with `u64::MAX_le || "bulk-actions" || schema_u8`;
+all signing payloads end with nonce, account, and network signature domain.
 
 V13 risk configuration uses `settle_ccy`, `maxdeficit`, `volume_scaler`,
 `margin_buffer`, `corr_discount`, and `cascade_factor`. The old `max_loss`,
@@ -394,8 +401,8 @@ wire ordinal 70.
 
 ## V13 action compatibility
 
-This branch targets SDK `a67b19f542fa32fd4bfe7843072d38b848fe11fa`. The transaction
-wire version remains **12**; V13 names the release/snapshot generation, not a new transaction version.
+This branch targets SDK V13 `22f5fa1d1f928258c9e976dedb11a1f1f0115f45`. Transactions
+have no explicit release version; their actions determine the signing schema.
 
 | Action | V13 change |
 |---|---|

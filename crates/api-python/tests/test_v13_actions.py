@@ -14,7 +14,7 @@ VECTORS = json.loads((ROOT.parent / "api-rust/src/transaction/fixtures/sdk-v13-v
 
 @pytest.mark.parametrize("vector", VECTORS, ids=lambda vector: vector["name"])
 def test_v13_direct_actions_match_sdk(vector):
-    if vector["name"] == "nested-admin":
+    if vector["name"].startswith("liquidator-"):
         with pytest.raises(Exception, match="Unknown tx type"):
             signer.TransactionSigner.serialize_transaction(vector["actions"], 42, helpers.PUBKEY, signer.SignatureDomain.DEVNET)
         return
@@ -74,7 +74,7 @@ def test_external_report_submission_signs_without_order_cache_side_effects():
         report = external.ExternalFill(123, helpers.PUBKEY, "EXT", helpers.PUBKEY, "BUY", "FX-BTC-USD-EXT", .25, 100000., 1.5)
         assert await client.submit_external_reports([report]) == []
         tx = sent[0]["request"]["payload"]
-        assert tx["version"] == 12
+        assert "version" not in tx
         assert tx["account"] == signer.public_key
         assert signer.verify(tx, SignatureDomain.DEVNET)
         assert not client.pending_requests

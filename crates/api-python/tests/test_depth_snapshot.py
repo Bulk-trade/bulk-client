@@ -1,4 +1,4 @@
-"""Depth snapshots retain SDK native f64 wire precision."""
+"""Depth snapshots use SDK eight-decimal fixed-point signing values."""
 import importlib.util
 import math
 from pathlib import Path
@@ -28,14 +28,14 @@ class DepthSnapshotTests(unittest.TestCase):
         self.assertEqual(set(action), {"depthSnapshot"})
         self.assertEqual(action["depthSnapshot"]["reference_price"], depth.reference_price)
         self.assertNotIn("meta", action["depthSnapshot"])
-        expected = struct.pack("<IQQ7sdddQdddQddd", 73, 123, 7, b"BTC-USD",
-                               depth.reference_price, depth.log_min, depth.log_range,
-                               3, *depth.bid_sizes, 3, *depth.ask_sizes)
+        expected = struct.pack("<IQQ7sQqQQQQQQQQQ", 73, 123, 7, b"BTC-USD",
+                               round(depth.reference_price * 1e8), round(depth.log_min * 1e8), round(depth.log_range * 1e8),
+                               3, *(round(v * 1e8) for v in depth.bid_sizes), 3, *(round(v * 1e8) for v in depth.ask_sizes))
         self.assertEqual(TransactionSigner.serialize_action(action), expected)
         depth.bid_sizes = []
         depth.ask_sizes = []
-        expected = struct.pack("<IQQ7sdddQQ", 73, 123, 7, b"BTC-USD",
-                               depth.reference_price, depth.log_min, depth.log_range, 0, 0)
+        expected = struct.pack("<IQQ7sQqQQQ", 73, 123, 7, b"BTC-USD",
+                               round(depth.reference_price * 1e8), round(depth.log_min * 1e8), round(depth.log_range * 1e8), 0, 0)
         self.assertEqual(TransactionSigner.serialize_action(depth.to_api()), expected)
 
 

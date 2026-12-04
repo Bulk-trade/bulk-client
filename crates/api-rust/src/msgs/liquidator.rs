@@ -48,6 +48,9 @@ pub struct LiqConfigByInstrument {
     ///
     /// Liquidation strategy calculations apply the reserve regardless of this setting.
     pub apply_reserve: bool,
+    /// Settlement-cost multiplier; nonzero bits require signing schema 7.
+    #[serde(default)]
+    pub settlement_cost: f64,
 }
 
 /// Liquidation and ADL related config

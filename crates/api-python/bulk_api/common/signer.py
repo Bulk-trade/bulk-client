@@ -26,7 +26,7 @@ TIME_IN_FORCE_MAP = {
 }
 
 
-TRANSACTION_VERSION = 12
+SIGNABLE_ACTIONS_PREFIX = b"\xff" * 8 + b"bulk-actions"
 
 
 class SignatureDomain(IntEnum):
@@ -75,12 +75,7 @@ class TransactionSigner:
         tx["account"] = account
         tx["signer"] = self.public_key
         
-        if tx.get("version", TRANSACTION_VERSION) != TRANSACTION_VERSION:
-            raise ValueError("only transaction version 12 is supported")
-        # Keep the version first on the wire, including when supplied by the caller.
-        ordered_tx = {"version": TRANSACTION_VERSION, **tx}
-        tx.clear()
-        tx.update(ordered_tx)
+        tx.pop("version", None)
         message = self.serialize_transaction(action, nonce, account, signature_domain)
         signed = self.signing_key.sign(message)
         
@@ -99,8 +94,6 @@ class TransactionSigner:
         Returns:
             True if signature is valid, raises on failure
         """
-        if tx.get("version") != TRANSACTION_VERSION:
-            raise ValueError("only transaction version 12 is supported")
         signature_b58 = tx.get("signature")
         if not signature_b58:
             raise ValueError("Transaction has no signature")
@@ -158,13 +151,15 @@ class TransactionSigner:
             account: Base58 encoded account public key
 
         Returns:
-            V12 signing preimage, including the numeric version and network
+            SDK V13 action-selected signing preimage, including the network domain
         """
         if not isinstance(signature_domain, SignatureDomain):
             raise ValueError("explicit SignatureDomain is required")
-        parts = [TransactionSigner.write_u32(TRANSACTION_VERSION), TransactionSigner.write_u64(len(actions))]
+        schema = TransactionSigner.required_schema(actions)
+        parts = [SIGNABLE_ACTIONS_PREFIX + bytes([schema])] if schema else []
+        parts.append(TransactionSigner.write_u64(len(actions)))
         for action in actions:
-            parts.append(TransactionSigner.serialize_action(action))
+            parts.append(TransactionSigner.serialize_action(action, schema))
 
         parts.append(TransactionSigner.write_u64(int(nonce)))
         parts.append(TransactionSigner.decode_and_validate_32_bytes(account))
@@ -172,7 +167,42 @@ class TransactionSigner:
         return b''.join(parts)
 
     @staticmethod
-    def serialize_action(action: dict) -> bytes:
+    def required_schema(actions: List[Dict]) -> int:
+        """Choose the highest SDK signing layout across the complete action tree."""
+        schema = 0
+        for action in actions:
+            kind, value = next(iter(action.items()))
+            needed = 0
+            if (kind in ("risk", "externalFill", "externalOrderState", "depthSnapshot")
+                    or kind == "userAdmin" and value.get("disabled") is not None
+                    or kind == "rotate" and value.get("category") == "router"
+                    or kind == "liq" and any(struct.pack("<d", float(i.get("settlement_cost", 0))) != bytes(8) for i in value.get("instruments", []))):
+                needed = 7
+            elif kind == "trig":
+                needed = TransactionSigner.required_schema(value["actions"])
+            elif kind == "of":
+                needed = TransactionSigner.required_schema([value["trigger"], *value["actions"]])
+            elif kind == "msp":
+                needed = TransactionSigner.required_schema(value["a"])
+            elif (kind == "transfer" and value.get("symbol") is not None
+                  or kind == "px" and any(struct.pack("<d", float(value.get(k, 0))) != bytes(8) for k in ("bv", "sv"))
+                  or kind in ("rebatePoolAllocation", "rotate")):
+                needed = 6
+            elif kind == "liq":
+                needed = 5
+            elif kind in ("st", "tp", "rng", "trl"):
+                needed = 4
+            elif kind in ("m", "l") and value.get("builderCode") is not None:
+                needed = 3
+            elif kind == "m" and value.get("slippage") is not None:
+                needed = 2
+            schema = max(schema, needed)
+        return schema
+
+    @staticmethod
+    def serialize_action(action: dict, schema: Optional[int] = None, embedded: bool = False) -> bytes:
+        if schema is None:
+            schema = TransactionSigner.required_schema([action])
         match action:
             case {"m": order}:
                 if "commission" in order:
@@ -186,10 +216,11 @@ class TransactionSigner:
                     TransactionSigner.write_fixedpoint(order['sz']),
                     TransactionSigner.write_bool(order['r']),
                     TransactionSigner.write_bool(order.get('i', False)),
-                    TransactionSigner.write_builder_code(order.get('builderCode'))
-                    or b'\x00',
+                    (TransactionSigner.write_builder_code(order.get('builderCode')) or b'\x00')
+                    if schema >= 2 or embedded else b'',
                 ]
-                parts.append(TransactionSigner.write_optional_fixedpoint(order.get('slippage')))
+                if schema >= 2:
+                    parts.append(TransactionSigner.write_optional_fixedpoint(order.get('slippage')))
                 return b''.join(parts)
 
             case {"l": order}:
@@ -206,8 +237,8 @@ class TransactionSigner:
                     TransactionSigner.write_u32(TIME_IN_FORCE_MAP[order["tif"]]),
                     TransactionSigner.write_bool(order['r']),
                     TransactionSigner.write_bool(order.get('i', False)),
-                    TransactionSigner.write_builder_code(order.get('builderCode'))
-                    or b'\x00',
+                    (TransactionSigner.write_builder_code(order.get('builderCode')) or b'\x00')
+                    if schema >= 2 or embedded else b'',
                 ])
 
             case {"st": order}:
@@ -268,7 +299,7 @@ class TransactionSigner:
                     TransactionSigner.write_fixedpoint(order['tr']),
                     TransactionSigner.write_u64(len(order['actions'])),
                     *(
-                        TransactionSigner.serialize_action(action)
+                        TransactionSigner.serialize_action(action, schema, embedded)
                         for action in order['actions']
                     ),
                 ])
@@ -295,10 +326,10 @@ class TransactionSigner:
                     raise ValueError("on-fill trigger must be a market or limit order")
                 return b''.join([
                     TransactionSigner.write_u32(10),
-                    TransactionSigner.serialize_action(trigger),
+                    TransactionSigner.serialize_action(trigger, schema, embedded),
                     TransactionSigner.write_u64(len(order['actions'])),
                     *(
-                        TransactionSigner.serialize_action(action)
+                        TransactionSigner.serialize_action(action, schema, embedded)
                         for action in order['actions']
                     ),
                 ])
@@ -330,6 +361,8 @@ class TransactionSigner:
                     TransactionSigner.write_u64(order['t']),
                     TransactionSigner.write_string(order['c']),
                     TransactionSigner.write_f64(order['px']),
+                    TransactionSigner.write_f64(order.get("bv", 0.0)) if schema >= 6 else b'',
+                    TransactionSigner.write_f64(order.get("sv", 0.0)) if schema >= 6 else b'',
                 ])
 
             case {"o": order}:
@@ -409,18 +442,28 @@ class TransactionSigner:
                     TransactionSigner.decode_and_validate_32_bytes(transfer["from"]),
                     TransactionSigner.decode_and_validate_32_bytes(transfer["to"]),
                     TransactionSigner.write_f64(transfer["marginAmount"]),
-                    b'\x00' if symbol is None else b'\x01' + TransactionSigner.write_string(symbol),
+                    (b'\x00' if symbol is None else b'\x01' + TransactionSigner.write_string(symbol)) if schema >= 6 else b'',
+                ])
+            case {"msp": proposal}:
+                lifetime = proposal.get("l")
+                return b''.join([
+                    TransactionSigner.write_u32(31),
+                    TransactionSigner.decode_and_validate_32_bytes(proposal["m"]),
+                    TransactionSigner.write_u64(len(proposal["a"])),
+                    *(TransactionSigner.serialize_action(child, schema, schema == 0)
+                      for child in proposal["a"]),
+                    b'\x00' if lifetime is None else b'\x01' + TransactionSigner.write_u64(lifetime),
                 ])
             case {"depthSnapshot": depth}:
                 parts = [TransactionSigner.write_u32(73),
                          TransactionSigner.write_u64(depth["stamp"]),
                          TransactionSigner.write_string(depth["symbol"])]
                 for field in ["reference_price", "log_min", "log_range"]:
-                    parts.append(struct.pack('<d', depth[field]))
+                    parts.append(TransactionSigner.write_depth_value(depth[field], signed=field == 'log_min', positive=field != 'log_min'))
                 for field in ["bid_sizes", "ask_sizes"]:
                     sizes = depth[field]
                     parts.append(TransactionSigner.write_u64(len(sizes)))
-                    parts.extend(struct.pack('<d', size) for size in sizes)
+                    parts.extend(TransactionSigner.write_depth_value(size) for size in sizes)
                 return b''.join(parts)
             case {"externalFill": report} | {"externalOrderState": report}:
                 is_fill = "externalFill" in action
@@ -459,7 +502,8 @@ class TransactionSigner:
                     value = report.get(field)
                     parts.append(b'\x00' if value is None else b'\x01' + TransactionSigner.write_u64(value))
                 disabled = report.get("disabled")
-                parts.append(b'\x00' if disabled is None else b'\x01' + TransactionSigner.write_bool(disabled))
+                if schema == 7:
+                    parts.append(b'\x00' if disabled is None else b'\x01' + TransactionSigner.write_bool(disabled))
                 return b''.join(parts)
             case {"rotate": report}:
                 keys = report["keys"]
@@ -481,6 +525,19 @@ class TransactionSigner:
             case _:
                 raise Exception("Unknown tx type")
         
+
+    @staticmethod
+    def write_depth_value(value, signed=False, positive=False) -> bytes:
+        """Encode an SDK depth field as a validated eight-decimal integer."""
+        value = float(value)
+        scaled = value * 1e8
+        minimum, maximum = (-(2**63), 2**63) if signed else (0, 2**64)
+        if not math.isfinite(scaled) or scaled < minimum or scaled >= maximum or positive and value <= 0:
+            raise ValueError("invalid depth fixed-point value")
+        fixed = TransactionSigner.round_half_away_from_zero(scaled)
+        if fixed < minimum or fixed >= maximum or positive and fixed == 0:
+            raise ValueError("invalid depth fixed-point value")
+        return struct.pack('<q' if signed else '<Q', fixed)
 
     @staticmethod
     def round_half_away_from_zero(value: float) -> int:

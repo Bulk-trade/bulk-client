@@ -455,7 +455,6 @@ impl BulkWsClient {
 
         // Build + sign the transaction
         let mut tx = Transaction {
-            version: crate::transaction::TransactionVersion::CURRENT,
             actions,
             nonce,
             account,
@@ -533,7 +532,6 @@ impl BulkWsClient {
 
         // Build + sign the transaction
         let mut tx = Transaction {
-            version: crate::transaction::TransactionVersion::CURRENT,
             actions: actions.into_iter().map(Into::into).collect(),
             nonce,
             account,

@@ -8,7 +8,7 @@ class DepthSnapshot:
     """Cumulative base depth on a shared logarithmic spread grid.
 
     Knot zero represents zero bps. Remaining knots use log_min and log_range.
-    Grid metadata and quantities retain native floating-point precision.
+    Grid metadata and quantities use eight-decimal fixed-point signing values.
     Submission requires the same publisher authorization as Price.
     """
     stamp: int

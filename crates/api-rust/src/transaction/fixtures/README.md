@@ -1,20 +1,23 @@
-# SDK V13 release signing fixtures (V13 transaction wire)
+# SDK V13 implicit signing fixtures
 
-The action bodies in these vectors were generated with `bulk-transaction` at SDK revision
-`a67b19f542fa32fd4bfe7843072d38b848fe11fa`, using its public
-`signable_bytes_into(TransactionVersion::V12, ...)` API. The Rust V13 migration changes their numeric
-little-endian prefix from `12u32` to `13u32` and retains the fixed non-price action fields, including ISO transfer
-symbols in nested actions. Historical vector names identify the action combinations;
-all vectors now use V13. Recorded clear-sign version labels and SHA-256 hashes were updated for the new prefix.
+Vectors are generated directly from unmodified SDK V13 revision
+`22f5fa1d1f928258c9e976dedb11a1f1f0115f45`, using public
+`signable_bytes_into` and `canonical_message` APIs. Expected prefixes and hashes
+are produced by the SDK, rather than rewritten by the client.
 
-The fixtures cover orders, nested multisigs, Trigger and OnFill, risk and pricing
-administration, provider fee harvesting, optional subaccount margin, and ISO transfers.
-Rust checks every vector and order IDs. Python checks its supported action families.
-To regenerate, deserialize each recorded actions array into SDK actions and call
-the SDK V13 signing API with the recorded account, nonce, and network.
+Transactions have no explicit release version. SDK selection uses the highest
+required schema over the complete action tree. Legacy signing has no prefix;
+schemas 2–7 start with eight `ff` bytes, ASCII `bulk-actions`, and the schema byte.
+Each payload ends with nonce, account, and network domain.
 
-`sdk-v13-vectors.json` adds risk policy, account enablement, router rotation, startup maintenance,
-rebate reserves, both external reports, and nested administrative payloads. It also records canonical
-SDK clear-sign text, independently of client implementations.
+The fixtures cover legacy orders/faucet, slippage, builder codes, conditionals,
+liquidator configurations, ISO transfers, V13 risk/account/router actions,
+external reports, depth snapshots, recursive precedence, default fields under
+higher schemas, and negative-zero extension values. Python checks supported action
+families; liquidation configuration submission is currently Rust-only.
 
-Oracle interval volumes use transaction V13 (`bv` and `sv`). Nonzero price volumes and signatures are also checked against the SDK in bulk-data's `price_signature_parity` test.
+To regenerate, deserialize each actions array as SDK actions and call its public
+signing API using the recorded account, nonce and domain. The V13 action fixtures
+use the zero public key, nonce 42 and devnet when these fields are absent. Regenerate
+clear-sign text where recorded. Order ID expectations remain independent of the
+transaction signing schema.

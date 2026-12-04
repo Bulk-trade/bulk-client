@@ -12,5 +12,5 @@ pub use ledger::{LedgerDeviceInfo, LedgerResolveInfo};
 pub use signer::*;
 pub use transaction::*;
 
-mod version;
-pub use version::TransactionVersion;
+mod signing_schema;
+mod signing_layout;
