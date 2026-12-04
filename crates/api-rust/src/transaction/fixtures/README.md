@@ -1,16 +1,16 @@
 # SDK V12 signing fixtures
 
-These vectors were regenerated with `bulk-transaction` at SDK revision
-`eb161fdf18e113eb075dd985d4d0287e66363a52`, using its public
-`signable_bytes_into(TransactionVersion::V12, ...)` API. They contain the numeric
-little-endian `12u32` prefix and fixed V12 action fields, including ISO transfer
-symbols in nested actions. Historical vector names identify the action combinations;
-all vectors now use V12. Expected bytes come from the SDK, independently of this client.
+Vectors target SDK V12 revision `093af46a8e` and always use signing schema 6.
+The transaction JSON has no release version. Signing starts with eight `ff` bytes,
+ASCII `bulk-actions`, and byte `06`, followed by the fixed action layout, nonce,
+account, and signature domain.
 
-The fixtures cover orders, nested multisigs, Trigger and OnFill, risk and pricing
-administration, provider fee harvesting, optional subaccount margin, and ISO transfers.
-Rust checks every vector and order IDs. Python checks its supported action families.
-To regenerate, deserialize each recorded actions array into SDK actions and call
-that revision's V12 signing API with the recorded account, nonce, and network.
+Expected bytes and clear-sign messages were regenerated from an isolated copy of
+that SDK revision with its signing encoder fixed to `ActionLayout::Framed` and
+`SIGNABLE_ACTIONS_V6_PREFIX`, matching this client's schema-six-only policy.
+The SDK's automatic schema selection is deliberately bypassed. Order ID vectors
+remain unchanged because order identity is independent of transaction framing.
 
-`sdk-v12-vectors.json` pins SDK V12 action signing bytes and full clear-sign messages, generated directly from revision `e9b0257b3ea8d9319337801bba8717b1b6784317`. V12 vectors intentionally exclude V13-only disabled flags, router keys, and external reports.
+Fixtures cover orders, nested multisigs, Trigger and OnFill, administration,
+optional subaccount margin, and ISO transfers. Rust checks every vector; Python
+checks its supported action families. Historical filenames describe coverage.

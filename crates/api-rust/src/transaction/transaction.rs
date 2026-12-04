@@ -1,5 +1,5 @@
 use crate::transaction::actions::Action;
-use crate::transaction::{TransactionSigner, TransactionVersion};
+use crate::transaction::TransactionSigner;
 use serde::{Deserialize, Serialize};
 use solana_pubkey::Pubkey;
 use solana_signature::Signature;
@@ -77,8 +77,6 @@ impl FromStr for SignatureDomain {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Transaction {
-    /// Schema used for wire encoding and signatures.
-    pub version: TransactionVersion,
     // list of actions in tx
     pub actions: Vec<Action>,
     // tx nonce
@@ -129,7 +127,6 @@ impl Transaction {
             TxSignatureMode::Raw => {
                 self.signature = signer.sign_transaction_bytes(
                     Self::raw_signable_bytes(
-                        self.version,
                         signature_domain,
                         self.account,
                         self.nonce,
@@ -155,7 +152,6 @@ impl Transaction {
         Ok(self.signature.verify(
             &self.signer.to_bytes(),
             Self::raw_signable_bytes(
-                self.version,
                 signature_domain,
                 self.account,
                 self.nonce,
@@ -169,11 +165,10 @@ impl Transaction {
 
     /// Encodes the stable transaction payload for raw signing.
     ///
-    /// * Prefix the numeric V12 version and encode the fixed action schema.
+    /// * Use the schema-six framing and fixed V12 action fields.
     /// * Serialize the actions and append the transaction context.
     ///
     /// # Arguments
-    /// * `version` - Explicit transaction schema (V12).
     /// * `signature_domain` - Network domain appended to the payload.
     /// * `account` - Account bound to the signature.
     /// * `nonce` - Transaction nonce bound to the signature.
@@ -182,7 +177,6 @@ impl Transaction {
     /// # Returns
     /// The signable bytes, or an action encoding error.
     pub(crate) fn raw_signable_bytes(
-        version: TransactionVersion,
         signature_domain: SignatureDomain,
         account: Pubkey,
         nonce: u64,
@@ -192,7 +186,7 @@ impl Transaction {
             validate_nested_actions(action)?;
         }
         let mut serialized = Vec::new();
-        serialized.extend_from_slice(&version.number().to_le_bytes());
+        serialized.extend_from_slice(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06");
         bincode::serialize_into(&mut serialized, actions)?;
         serialized.extend_from_slice(&nonce.to_le_bytes());
         serialized.extend_from_slice(account.as_ref());
@@ -208,7 +202,6 @@ mod tests {
         let signer =
             TransactionSigner::from_private_key("11111111111111111111111111111111").unwrap();
         let mut tx = Transaction {
-            version: TransactionVersion::V12,
             actions: vec![Action::Price(crate::msgs::Price {
                 timestamp: 42,
                 asset: "BTC".into(),
@@ -225,7 +218,7 @@ mod tests {
         tx.sign(&signer, SignatureDomain::Devnet).unwrap();
         assert!(tx.verify(SignatureDomain::Devnet).unwrap());
         let json = serde_json::to_value(&tx).unwrap();
-        assert_eq!(json["version"], 12);
+        assert!(json.get("version").is_none());
         assert_eq!(json["actions"][0]["px"]["bv"], 12.5);
         assert_eq!(json["actions"][0]["px"]["sv"], 7.25);
         let text = crate::transaction::ClearSignMessage::canonical_message(
@@ -235,7 +228,7 @@ mod tests {
             &tx.actions,
         )
         .unwrap();
-        assert!(text.contains("Version: 12"));
+        assert!(!text.contains("Version:"));
         assert!(text.contains("buy_volume=12.5 sell_volume=7.25"));
         for buy in [true, false] {
             let mut changed = tx.clone();
@@ -283,29 +276,21 @@ mod tests {
         ];
         for mut value in cases {
             let action: Action = serde_json::from_value(value.clone()).unwrap();
-            let without_builder = Transaction::raw_signable_bytes(
-                TransactionVersion::CURRENT,
-                SignatureDomain::Devnet,
-                account,
-                42,
-                &[action],
-            )
-            .unwrap();
-            assert!(without_builder.starts_with(&12u32.to_le_bytes()));
+            let without_builder =
+                Transaction::raw_signable_bytes(SignatureDomain::Devnet, account, 42, &[action])
+                    .unwrap();
+            assert!(
+                without_builder.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06")
+            );
 
             let kind = value.as_object().unwrap().keys().next().unwrap().clone();
             value[&kind]["builderCode"] =
                 json!({"to":Pubkey::new_from_array([7;32]).to_string(),"fee":5});
             let action: Action = serde_json::from_value(value).unwrap();
-            let with_builder = Transaction::raw_signable_bytes(
-                TransactionVersion::CURRENT,
-                SignatureDomain::Devnet,
-                account,
-                42,
-                &[action],
-            )
-            .unwrap();
-            assert!(with_builder.starts_with(&12u32.to_le_bytes()));
+            let with_builder =
+                Transaction::raw_signable_bytes(SignatureDomain::Devnet, account, 42, &[action])
+                    .unwrap();
+            assert!(with_builder.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06"));
             assert_ne!(without_builder, with_builder);
         }
     }
@@ -320,21 +305,15 @@ mod tests {
         ]))
         .unwrap();
 
-        let mut expected = 12u32.to_le_bytes().to_vec();
+        let mut expected = b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06".to_vec();
         bincode::serialize_into(&mut expected, &actions).unwrap();
         expected.extend_from_slice(&42_u64.to_le_bytes());
         expected.extend_from_slice(account.as_ref());
         expected.push(SignatureDomain::Devnet as u8);
 
         assert_eq!(
-            Transaction::raw_signable_bytes(
-                TransactionVersion::CURRENT,
-                SignatureDomain::Devnet,
-                account,
-                42,
-                &actions
-            )
-            .unwrap(),
+            Transaction::raw_signable_bytes(SignatureDomain::Devnet, account, 42, &actions)
+                .unwrap(),
             expected,
         );
         let bytes = bincode::serialize(&actions).unwrap();
@@ -349,7 +328,6 @@ mod tests {
         for vector in fixtures["vectors"].as_array().unwrap() {
             let actions: Vec<Action> = serde_json::from_value(vector["actions"].clone()).unwrap();
             let actual = Transaction::raw_signable_bytes(
-                TransactionVersion::CURRENT,
                 SignatureDomain::Devnet,
                 Pubkey::default(),
                 42,
@@ -395,7 +373,6 @@ mod tests {
         for vector in fixtures["vectors"].as_array().unwrap() {
             let actions: Vec<Action> = serde_json::from_value(vector["actions"].clone()).unwrap();
             let actual = Transaction::raw_signable_bytes(
-                TransactionVersion::CURRENT,
                 SignatureDomain::Devnet,
                 Pubkey::default(),
                 42,
@@ -426,7 +403,6 @@ mod tests {
         for vector in fixtures["vectors"].as_array().unwrap() {
             let actions: Vec<Action> = serde_json::from_value(vector["actions"].clone()).unwrap();
             let signable = Transaction::raw_signable_bytes(
-                TransactionVersion::CURRENT,
                 SignatureDomain::Devnet,
                 Pubkey::default(),
                 42,
@@ -450,14 +426,13 @@ mod tests {
         for vector in fixtures["vectors"].as_array().unwrap() {
             let actions: Vec<Action> = serde_json::from_value(vector["actions"].clone()).unwrap();
             let signable = Transaction::raw_signable_bytes(
-                TransactionVersion::CURRENT,
                 SignatureDomain::Devnet,
                 Pubkey::default(),
                 42,
                 &actions,
             )
             .unwrap();
-            assert!(signable.starts_with(&12u32.to_le_bytes()));
+            assert!(signable.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06"));
             assert_eq!(
                 bytes_hex(&signable),
                 vector["signable_hex"].as_str().unwrap()
@@ -472,7 +447,7 @@ mod tests {
                 },
             )
             .unwrap();
-            assert!(message.contains("transaction_version_le_u32"));
+            assert!(message.contains("u64_max_le||bulk-actions_utf8||version_u8(6)"));
         }
     }
 
@@ -482,7 +457,6 @@ mod tests {
             serde_json::from_str(include_str!("fixtures/sdk-signing-vectors.json")).unwrap();
         for vector in fixtures["vectors"].as_array().unwrap() {
             let actual = Transaction::raw_signable_bytes(
-                TransactionVersion::CURRENT,
                 SignatureDomain::Devnet,
                 vector["account"].as_str().unwrap().parse().unwrap(),
                 vector["nonce"].as_str().unwrap().parse().unwrap(),
@@ -549,14 +523,14 @@ mod tests {
         assert_eq!(
             bytes_hex(
                 &Transaction::raw_signable_bytes(
-                    TransactionVersion::CURRENT, SignatureDomain::Testnet,
+                    SignatureDomain::Testnet,
                     Pubkey::default(),
                     7,
                     &[action],
                 )
                 .expect("serialize trigger")
             ),
-            "0c00000001000000000000000800000007000000000000004254432d5553440100a0724e1809000002000000000000000000000007000000000000004254432d555344014059730700000000000100000100000007000000000000004554482d55534400803424383a00000000c2eb0b00000000020000000100010000000000000000000000000000000000000000000000000000000000000000050700000000000000000000000000000000000000000000000000000000000000000000000000000002"
+            "ffffffffffffffff62756c6b2d616374696f6e730601000000000000000800000007000000000000004254432d5553440100a0724e1809000002000000000000000000000007000000000000004254432d555344014059730700000000000100000100000007000000000000004554482d55534400803424383a00000000c2eb0b00000000020000000100010000000000000000000000000000000000000000000000000000000000000000050700000000000000000000000000000000000000000000000000000000000000000000000000000002"
         );
     }
 
@@ -589,14 +563,14 @@ mod tests {
         assert_eq!(
             bytes_hex(
                 &Transaction::raw_signable_bytes(
-                    TransactionVersion::CURRENT, SignatureDomain::Testnet,
+                    SignatureDomain::Testnet,
                     Pubkey::default(),
                     7,
                     &[action],
                 )
                 .expect("serialize on-fill")
             ),
-            "0c00000001000000000000000a0000000100000007000000000000004554482d55534400803424383a00000000c2eb0b000000000200000001000002000000000000000000000007000000000000004254432d555344014059730700000000000100000000000007000000000000004254432d555344014059730700000000000101000000000000000000000000000000000000000000000000000000000000000005000700000000000000000000000000000000000000000000000000000000000000000000000000000002"
+            "ffffffffffffffff62756c6b2d616374696f6e730601000000000000000a0000000100000007000000000000004554482d55534400803424383a00000000c2eb0b000000000200000001000002000000000000000000000007000000000000004254432d555344014059730700000000000100000000000007000000000000004254432d555344014059730700000000000101000000000000000000000000000000000000000000000000000000000000000005000700000000000000000000000000000000000000000000000000000000000000000000000000000002"
         );
     }
 
@@ -620,7 +594,6 @@ mod tests {
 
         assert!(
             Transaction::raw_signable_bytes(
-                TransactionVersion::CURRENT,
                 SignatureDomain::Testnet,
                 Pubkey::default(),
                 7,
@@ -642,7 +615,6 @@ mod tests {
     #[test]
     fn update_liquidator_config_uses_sdk_ordinal_43() {
         let signable = Transaction::raw_signable_bytes(
-            TransactionVersion::CURRENT,
             SignatureDomain::Devnet,
             Pubkey::default(),
             0,
@@ -650,8 +622,8 @@ mod tests {
         )
         .expect("signable bytes");
 
-        assert!(signable.starts_with(&12u32.to_le_bytes()));
-        let ordinal_offset = 12u32.to_le_bytes().len() + 8;
+        assert!(signable.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06"));
+        let ordinal_offset = 21 + 8;
         assert_eq!(
             u32::from_le_bytes(
                 signable[ordinal_offset..ordinal_offset + 4]
@@ -675,14 +647,13 @@ mod tests {
         let account = Pubkey::new_from_array([1; 32]);
 
         let direct = Transaction::raw_signable_bytes(
-            TransactionVersion::CURRENT,
             SignatureDomain::Devnet,
             account,
             42,
             std::slice::from_ref(&liquidator),
         )
         .unwrap();
-        assert!(direct.starts_with(&12u32.to_le_bytes()));
+        assert!(direct.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06"));
 
         let nested = Action::MultisigPropose(MultisigPropose {
             multisig: Pubkey::new_from_array([2; 32]),
@@ -691,7 +662,6 @@ mod tests {
             meta: ActionMeta::default(),
         });
         let mut transaction = Transaction {
-            version: crate::transaction::TransactionVersion::CURRENT,
             actions: vec![nested],
             nonce: 42,
             account,
@@ -734,7 +704,6 @@ mod tests {
             apply_reserve: true,
         };
         let mut transaction = Transaction {
-            version: crate::transaction::TransactionVersion::CURRENT,
             actions: vec![Action::UpdateLiquidatorConfig(LiqConfig {
                 cross_exposure: 15e6,
                 scoring_skew: 0.5,
@@ -755,14 +724,13 @@ mod tests {
 
         assert_eq!(
             transaction.signature.to_string(),
-            "5J6EVwoRi6unyEZ3Zf686wKv4KtB1b3X2etGiPKMQyNmB1h96ds6MuGy4HRTsBSpoNjtPmg6iWM8wRAWEaofeMVy"
+            "4v3AfcbMD2Ub9gGdJVyYEgvUDYeP75JbKz5dxhbnveUSmQ7vNPWtR5FZBLVT2z6ADUYX2tBbSAoExNNtscKjjM18"
         );
     }
 
     #[test]
     fn market_admin_uses_sdk_ordinal_57() {
         let signable = Transaction::raw_signable_bytes(
-            TransactionVersion::CURRENT,
             SignatureDomain::Devnet,
             Pubkey::default(),
             0,
@@ -775,13 +743,12 @@ mod tests {
         )
         .expect("signable bytes");
 
-        assert_eq!(u32::from_le_bytes(signable[12..16].try_into().unwrap()), 57);
+        assert_eq!(u32::from_le_bytes(signable[29..33].try_into().unwrap()), 57);
     }
 
     #[test]
     fn update_account_policy_uses_sdk_ordinal_61() {
         let signable = Transaction::raw_signable_bytes(
-            TransactionVersion::CURRENT,
             SignatureDomain::Devnet,
             Pubkey::default(),
             0,
@@ -796,7 +763,7 @@ mod tests {
         )
         .expect("signable bytes");
 
-        assert_eq!(u32::from_le_bytes(signable[12..16].try_into().unwrap()), 61);
+        assert_eq!(u32::from_le_bytes(signable[29..33].try_into().unwrap()), 61);
     }
 
     #[test]
@@ -837,7 +804,6 @@ mod tests {
     fn signature_domain_changes_only_the_signable_suffix() {
         let (tx, _) = make_limit_order_tx();
         let mainnet = Transaction::raw_signable_bytes(
-            TransactionVersion::CURRENT,
             SignatureDomain::Mainnet,
             tx.account,
             tx.nonce,
@@ -845,7 +811,6 @@ mod tests {
         )
         .expect("mainnet bytes");
         let testnet = Transaction::raw_signable_bytes(
-            TransactionVersion::CURRENT,
             SignatureDomain::Testnet,
             tx.account,
             tx.nonce,
@@ -885,7 +850,6 @@ mod tests {
         });
 
         let tx = Transaction {
-            version: crate::transaction::TransactionVersion::CURRENT,
             actions: vec![action],
             nonce: 42,
             account,
@@ -1007,7 +971,6 @@ mod tests {
         });
 
         let tx = Transaction {
-            version: crate::transaction::TransactionVersion::CURRENT,
             actions: vec![action],
             nonce: 43,
             account,
@@ -1022,7 +985,6 @@ mod tests {
     fn market_order_without_slippage_uses_fixed_v12_fields() {
         let (tx, _) = make_market_order_tx();
         let current = Transaction::raw_signable_bytes(
-            TransactionVersion::CURRENT,
             SignatureDomain::Devnet,
             tx.account,
             tx.nonce,
@@ -1030,7 +992,7 @@ mod tests {
         )
         .expect("serialize current market signing payload");
 
-        let mut legacy = 12u32.to_le_bytes().to_vec();
+        let mut legacy = b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06".to_vec();
         legacy.extend_from_slice(&1u64.to_le_bytes());
         legacy.extend_from_slice(&0u32.to_le_bytes());
         legacy.extend_from_slice(&7u64.to_le_bytes());
@@ -1125,7 +1087,6 @@ mod tests {
         let account = signer.public_key();
         let to = Pubkey::new_unique();
         let mut tx = Transaction {
-            version: crate::transaction::TransactionVersion::CURRENT,
             actions: vec![
                 Action::ApproveCommissionFee(ApproveCommissionFee {
                     to,
@@ -1187,7 +1148,6 @@ mod tests {
         });
 
         let tx = Transaction {
-            version: crate::transaction::TransactionVersion::CURRENT,
             actions: vec![action],
             nonce: 42,
             account,
@@ -1253,7 +1213,6 @@ mod tests {
         });
 
         let tx = Transaction {
-            version: crate::transaction::TransactionVersion::CURRENT,
             actions: vec![action],
             nonce: 1776678783594,
             account,
@@ -1325,7 +1284,6 @@ mod tests {
         });
 
         let tx = Transaction {
-            version: crate::transaction::TransactionVersion::CURRENT,
             actions: vec![action],
             nonce: 42,
             account,
@@ -1355,7 +1313,6 @@ mod tests {
         });
 
         let tx = Transaction {
-            version: crate::transaction::TransactionVersion::CURRENT,
             actions: vec![action],
             nonce: 42,
             account,

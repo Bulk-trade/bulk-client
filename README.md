@@ -61,9 +61,9 @@ Pricing JSON now uses `oracleSource`, accepting a name (`"Pyth"`, `"Bulk"`, or
 `"both"` value remain accepted. Rust uses `PricingAdmin::oracle_source` and
 combines sources with `OracleSource::Bulk | OracleSource::BIP`.
 
-Transactions created by this client use numeric `version: 12`. Signing bytes are
-`version_le_u32 || bincode(actions) || nonce_le_u64 || account_bytes || signature_domain_u8`.
-Only V12 is accepted by the client; the SDK and server retain V11 compatibility.
+Transactions created by this client omit the `version` field and always use signing schema 6:
+`u64::MAX_le || "bulk-actions" || 6_u8 || bincode(actions) || nonce_le_u64 || account_bytes || signature_domain_u8`.
+There is no action-dependent schema selection in this V12 client.
 
 Risk configuration on `jon/iso-reform` uses `max_loss`, `eloss_floor`, `max_pliq`,
 `margin_buffer`, `corr_discount`, `cascade_factor`, and `eloss_timescale`.
@@ -393,7 +393,7 @@ wire ordinal 70.
 
 ## V12 SDK compatibility
 
-This branch targets SDK V12 `e9b0257b3ea8d9319337801bba8717b1b6784317`, with transaction wire version 12. All 71 action ordinals (0–70) match that release. Added typed startup (`onStart`), rebate allocation (`rebatePoolAllocation`), and controller rotation (`rotate`) actions, plus Rust/Python signing support and native SDK golden vectors. Risk configuration retains V12's loss-policy fields; the omitted `eloss_timescale` now defaults to √6, matching SDK V12.
+This branch targets SDK V12 `093af46a8e`, using fixed signing schema 6 without an explicit transaction version. All 71 action ordinals (0–70) match that release. Added typed startup (`onStart`), rebate allocation (`rebatePoolAllocation`), and controller rotation (`rotate`) actions, plus Rust/Python signing support and native SDK golden vectors. Risk configuration retains V12's loss-policy fields; the omitted `eloss_timescale` now defaults to √6, matching SDK V12.
 
 `bulk user-admin <PUBKEY>` supports `--maxorders N`, `--use-global`, and `--global-maxorders N`; at least one update is required. Omitting `--maxorders` clears the account override, so supply it when retaining a specific account limit. SDK V12 does not have account `disabled`, router rotation, external reports, or the `orderRequests` stream; those belong to V13.
 

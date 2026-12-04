@@ -27,6 +27,7 @@ def test_transaction_signature_is_bound_to_one_domain():
     assert not signer.verify(transaction, SignatureDomain.DEVNET)
     assert base58.b58decode(mainnet_signature)
     assert "signatureDomain" not in transaction
+    assert "version" not in transaction
 
 
 def test_faucet_signature_matches_v12_testnet_vector():
@@ -48,7 +49,7 @@ def test_faucet_signature_matches_v12_testnet_vector():
     signer.sign_transaction(transaction, SignatureDomain.TESTNET)
 
     assert transaction["signature"] == (
-        "4nJd9pSRcT4C8vFakCAcEY3yPRVSzsdbgp8vKnHX6ePrgdoeYCa5oSycDxkgeiSEHKmGMy9JXkwwSkbPMsoWmDwr"
+        "G9QSF4kwcxNdPjTEsn9UWyfo8ui29xLdKzo2BNsQenSjTAwCT4BqZ1jpdxjyCKprwkjALuVQeHXgTpro7JurGXR"
     )
 
 

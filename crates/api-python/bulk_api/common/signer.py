@@ -26,7 +26,7 @@ TIME_IN_FORCE_MAP = {
 }
 
 
-TRANSACTION_VERSION = 12
+SIGNABLE_ACTIONS_PREFIX = b"\xff" * 8 + b"bulk-actions\x06"
 
 
 class SignatureDomain(IntEnum):
@@ -75,12 +75,7 @@ class TransactionSigner:
         tx["account"] = account
         tx["signer"] = self.public_key
         
-        if tx.get("version", TRANSACTION_VERSION) != TRANSACTION_VERSION:
-            raise ValueError("only transaction version 12 is supported")
-        # Keep the version first on the wire, including when supplied by the caller.
-        ordered_tx = {"version": TRANSACTION_VERSION, **tx}
-        tx.clear()
-        tx.update(ordered_tx)
+        tx.pop("version", None)
         message = self.serialize_transaction(action, nonce, account, signature_domain)
         signed = self.signing_key.sign(message)
         
@@ -99,8 +94,6 @@ class TransactionSigner:
         Returns:
             True if signature is valid, raises on failure
         """
-        if tx.get("version") != TRANSACTION_VERSION:
-            raise ValueError("only transaction version 12 is supported")
         signature_b58 = tx.get("signature")
         if not signature_b58:
             raise ValueError("Transaction has no signature")
@@ -158,11 +151,11 @@ class TransactionSigner:
             account: Base58 encoded account public key
 
         Returns:
-            V12 signing preimage, including the numeric version and network
+            V12 schema-six signing preimage, including the network domain
         """
         if not isinstance(signature_domain, SignatureDomain):
             raise ValueError("explicit SignatureDomain is required")
-        parts = [TransactionSigner.write_u32(TRANSACTION_VERSION), TransactionSigner.write_u64(len(actions))]
+        parts = [SIGNABLE_ACTIONS_PREFIX, TransactionSigner.write_u64(len(actions))]
         for action in actions:
             parts.append(TransactionSigner.serialize_action(action))
 
@@ -330,6 +323,8 @@ class TransactionSigner:
                     TransactionSigner.write_u64(order['t']),
                     TransactionSigner.write_string(order['c']),
                     TransactionSigner.write_f64(order['px']),
+                    TransactionSigner.write_f64(order.get("bv", 0.0)),
+                    TransactionSigner.write_f64(order.get("sv", 0.0)),
                 ])
 
             case {"o": order}:
@@ -414,7 +409,7 @@ class TransactionSigner:
             case {"risk": policy}:
                 return b''.join([TransactionSigner.write_u32(39), TransactionSigner.write_string(policy["settle_ccy"])] +
                     [TransactionSigner.write_f64(policy.get(field, default)) for field, default in
-                     [("max_loss", None), ("eloss_floor", None), ("max_pliq", None), ("margin_buffer", None), ("corr_discount", None), ("cascade_factor", 0.25), ("eloss_timescale", math.sqrt(6))]])
+                     [("max_loss", None), ("eloss_floor", None), ("max_pliq", None), ("margin_buffer", None), ("corr_discount", None), ("cascade_factor", 0.25), ("eloss_timescale", math.sqrt(6)), ("loss_equity_scale", 0.0)]])
             case {"userAdmin": report}:
                 parts = [TransactionSigner.write_u32(65), TransactionSigner.decode_and_validate_32_bytes(report["pubkey"])]
                 for field in ["maxorders", "globalMaxorders"]:

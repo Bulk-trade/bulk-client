@@ -38,6 +38,10 @@ pub struct RiskConfigChange {
     #[serde(default = "default_eloss_timescale")]
     pub eloss_timescale: f64,
 
+    /// Equity-sensitive allowed loss scaling; zero preserves the legacy policy.
+    #[serde(default)]
+    pub loss_equity_scale: f64,
+
     #[serde(skip)]
     pub meta: ActionMeta,
 }
