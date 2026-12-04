@@ -446,3 +446,21 @@ external order reports. Existing response-side conditional statuses remain avail
 Signing bytes and clear-sign descriptions are checked against SDK-generated V13 vectors, including
 nested administration actions. Python checks its supported direct-action families against the same
 vectors; nested multisig submission remains outside the Python action API.
+
+## Live maker/taker tests
+
+These opt-in tests fund two fresh accounts, post an ALO bid and ask, and take both
+sides using the second account. They verify paired maker/taker fills and cancel
+remaining test-account orders. An initially empty book is supported: quotes use
+the oracle/mark price, or `BULK_MAKER_TAKER_PRICE`. Use a quiet local market.
+
+```sh
+BULK_RUN_LIVE_TESTS=1 PYTHONPATH=crates/api-python python -m pytest -s crates/api-python/tests/test_faucet_maker_taker.py
+cargo test -p bulk-client --test faucet_maker_taker -- --ignored --nocapture
+```
+
+Both default to local HTTP port 12000, WebSocket port 12001, devnet signatures,
+BTC-USD, and size 0.001. Override `BULK_HTTP_URL`, `BULK_WS_URL`,
+`BULK_SIGNATURE_DOMAIN`, `BULK_MAKER_TAKER_SYMBOL`, `BULK_MAKER_TAKER_SIZE`,
+`BULK_MAKER_TAKER_PRICE`, `BULK_MAKER_TAKER_HALF_SPREAD_BPS` (default 50),
+`BULK_MAKER_TAKER_TICK_SIZE` (default 0.1), or `BULK_TEST_TIMEOUT` (default 15 seconds).
