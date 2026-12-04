@@ -11,10 +11,10 @@ pub struct Price {
     pub price: f64,
 
     /// Buyer-initiated interval volume in base units (V12+).
-    #[serde(rename = "bv")]
+    #[serde(rename = "bv", default)]
     pub buy_volume: f64,
     /// Seller-initiated interval volume in base units (V12+).
-    #[serde(rename = "sv")]
+    #[serde(rename = "sv", default)]
     pub sell_volume: f64,
 
     #[serde(skip)]

@@ -91,20 +91,37 @@ impl ClearSignMessage {
             let _ = writeln!(
                 message,
                 "Signable-Schema: {}",
-                "u64_max_le||bulk-actions_utf8||version_u8(6)||bincode(actions_with_fixed_options)||nonce_le_u64||account_bytes||signature_domain_u8"
+                if signable.starts_with(super::signing_schema::SIGNABLE_ACTIONS_V6_PREFIX) {
+                    "u64_max_le||bulk-actions_utf8||version_u8(6)||bincode(actions_with_fixed_options)||nonce_le_u64||account_bytes||signature_domain_u8"
+                } else if signable.starts_with(super::signing_schema::SIGNABLE_ACTIONS_V5_PREFIX) {
+                    "u64_max_le||bulk-actions_utf8||version_u8(5)||bincode(actions_with_current_liquidator_config)||nonce_le_u64||account_bytes||signature_domain_u8"
+                } else if signable.starts_with(super::signing_schema::SIGNABLE_ACTIONS_V4_PREFIX) {
+                    "u64_max_le||bulk-actions_utf8||version_u8(4)||bincode(actions_with_fixed_options)||nonce_le_u64||account_bytes||signature_domain_u8"
+                } else if signable.starts_with(super::signing_schema::SIGNABLE_ACTIONS_V3_PREFIX) {
+                    "u64_max_le||bulk-actions_utf8||version_u8(3)||bincode(actions_with_builder_options)||nonce_le_u64||account_bytes||signature_domain_u8"
+                } else if signable.starts_with(super::signing_schema::SIGNABLE_ACTIONS_V2_PREFIX) {
+                    "u64_max_le||bulk-actions_utf8||version_u8(2)||bincode(actions)||nonce_le_u64||account_bytes||signature_domain_u8"
+                } else {
+                    "bincode(commission_signable_actions)||nonce_le_u64||account_bytes||signature_domain_u8"
+                }
             );
         }
         for (index, action) in actions.iter().enumerate() {
-            Self::render_action(&mut message, action, index.to_string());
+            Self::render_action(
+                &mut message,
+                action,
+                index.to_string(),
+                signable.starts_with(super::signing_schema::SIGNABLE_ACTIONS_V6_PREFIX),
+            );
         }
         message
     }
 
-    fn render_action(message: &mut String, action: &Action, path: String) {
-        let _ = writeln!(message, "[{path}] {}", Self::action_line(action));
+    fn render_action(message: &mut String, action: &Action, path: String, schema6: bool) {
+        let _ = writeln!(message, "[{path}] {}", Self::action_line(action, schema6));
         if let Action::MultisigPropose(proposal) = action {
             for (index, nested_action) in proposal.actions.iter().enumerate() {
-                Self::render_action(message, nested_action, format!("{path}.{index}"));
+                Self::render_action(message, nested_action, format!("{path}.{index}"), schema6);
             }
         }
     }
@@ -125,7 +142,7 @@ impl ClearSignMessage {
             .unwrap_or_else(|| "-".to_string())
     }
 
-    fn action_line(action: &Action) -> String {
+    fn action_line(action: &Action, schema6: bool) -> String {
         match action {
         Action::MarketOrder(order) => {
             let slippage = order
@@ -202,6 +219,10 @@ impl ClearSignMessage {
                 action.account, action.name
             )
         }
+        Action::Transfer(action) if !schema6 => format!(
+            "Transfer {:?} from={} to={} amt={:.8}",
+            action.kind, action.from, action.to, action.margin_amount,
+        ),
         Action::Transfer(action) => format!(
             "Transfer {:?} from={} to={} amt={:.8} symbol={:?}",
             action.kind, action.from, action.to, action.margin_amount, action.symbol,
@@ -304,9 +325,13 @@ impl ClearSignMessage {
             action.sample_period,
             action.mean_window,
         ),
-        Action::Price(action) => format!(
+        Action::Price(action) if schema6 => format!(
             "Price asset={} px={:.8} ts={} buy_volume={} sell_volume={}",
             action.asset, action.price, action.timestamp, action.buy_volume, action.sell_volume
+        ),
+        Action::Price(action) => format!(
+            "Price asset={} px={:.8} ts={}",
+            action.asset, action.price, action.timestamp
         ),
         Action::PythOracle(action) => format!("PythOracle count={}", action.oracles.len()),
         Action::Corrs(action) => format!(
@@ -325,6 +350,11 @@ impl ClearSignMessage {
             action.added.len(),
             action.removed.len(),
             action.admin_sigs.len()
+        ),
+        Action::UpdateRiskConfig(action) if !schema6 => format!(
+            "UpdateRiskConfig settle_ccy={} max_loss={:.8} eloss_floor={:.8} max_pliq={:.8} margin_buffer={:.8} corr_discount={:.8} cascade_factor={:.8} eloss_timescale={:.8}",
+            action.settle_ccy, action.max_loss, action.eloss_floor, action.max_pliq,
+            action.margin_buffer, action.corr_discount, action.cascade_factor, action.eloss_timescale
         ),
         Action::UpdateRiskConfig(action) => format!(
             "UpdateRiskConfig settle_ccy={} max_loss={:.8} eloss_floor={:.8} max_pliq={:.8} margin_buffer={:.8} corr_discount={:.8} cascade_factor={:.8} eloss_timescale={:.8} loss_equity_scale={:.8}",
@@ -792,9 +822,8 @@ mod tests {
         )
         .expect("build legacy clear-sign message");
 
-        assert!(message.contains("Signable-Schema: u64_max_le||bulk-actions_utf8||version_u8(6)"));
-        assert!(without_slippage
-            .contains("Signable-Schema: u64_max_le||bulk-actions_utf8||version_u8(6)"));
+        assert!(message.contains("Signable-Schema: u64_max_le||bulk-actions_utf8||version_u8(2)"));
+        assert!(without_slippage.contains("Signable-Schema: bincode(commission_signable_actions)"));
         assert!(message.contains("slippage=25.50000000bps"));
         assert!(!without_slippage.contains("slippage="));
         assert_ne!(

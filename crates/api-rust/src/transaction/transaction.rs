@@ -165,7 +165,7 @@ impl Transaction {
 
     /// Encodes the stable transaction payload for raw signing.
     ///
-    /// * Use the schema-six framing and fixed V12 action fields.
+    /// * Select the signing layout from the complete action tree, as in SDK V12.
     /// * Serialize the actions and append the transaction context.
     ///
     /// # Arguments
@@ -186,8 +186,7 @@ impl Transaction {
             validate_nested_actions(action)?;
         }
         let mut serialized = Vec::new();
-        serialized.extend_from_slice(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06");
-        bincode::serialize_into(&mut serialized, actions)?;
+        super::signing_schema::append_implicit_actions_into(actions, &mut serialized)?;
         serialized.extend_from_slice(&nonce.to_le_bytes());
         serialized.extend_from_slice(account.as_ref());
         serialized.push(signature_domain as u8);
@@ -280,7 +279,7 @@ mod tests {
                 Transaction::raw_signable_bytes(SignatureDomain::Devnet, account, 42, &[action])
                     .unwrap();
             assert!(
-                without_builder.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06")
+                without_builder.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x04")
             );
 
             let kind = value.as_object().unwrap().keys().next().unwrap().clone();
@@ -290,7 +289,7 @@ mod tests {
             let with_builder =
                 Transaction::raw_signable_bytes(SignatureDomain::Devnet, account, 42, &[action])
                     .unwrap();
-            assert!(with_builder.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06"));
+            assert!(with_builder.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x04"));
             assert_ne!(without_builder, with_builder);
         }
     }
@@ -305,7 +304,7 @@ mod tests {
         ]))
         .unwrap();
 
-        let mut expected = b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06".to_vec();
+        let mut expected = b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x04".to_vec();
         bincode::serialize_into(&mut expected, &actions).unwrap();
         expected.extend_from_slice(&42_u64.to_le_bytes());
         expected.extend_from_slice(account.as_ref());
@@ -432,7 +431,6 @@ mod tests {
                 &actions,
             )
             .unwrap();
-            assert!(signable.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06"));
             assert_eq!(
                 bytes_hex(&signable),
                 vector["signable_hex"].as_str().unwrap()
@@ -447,7 +445,7 @@ mod tests {
                 },
             )
             .unwrap();
-            assert!(message.contains("u64_max_le||bulk-actions_utf8||version_u8(6)"));
+            assert!(message.contains("Signable-Schema:"));
         }
     }
 
@@ -530,7 +528,7 @@ mod tests {
                 )
                 .expect("serialize trigger")
             ),
-            "ffffffffffffffff62756c6b2d616374696f6e730601000000000000000800000007000000000000004254432d5553440100a0724e1809000002000000000000000000000007000000000000004254432d555344014059730700000000000100000100000007000000000000004554482d55534400803424383a00000000c2eb0b00000000020000000100010000000000000000000000000000000000000000000000000000000000000000050700000000000000000000000000000000000000000000000000000000000000000000000000000002"
+            "ffffffffffffffff62756c6b2d616374696f6e730301000000000000000800000007000000000000004254432d5553440100a0724e1809000002000000000000000000000007000000000000004254432d555344014059730700000000000100000100000007000000000000004554482d55534400803424383a00000000c2eb0b00000000020000000100010000000000000000000000000000000000000000000000000000000000000000050700000000000000000000000000000000000000000000000000000000000000000000000000000002"
         );
     }
 
@@ -570,7 +568,7 @@ mod tests {
                 )
                 .expect("serialize on-fill")
             ),
-            "ffffffffffffffff62756c6b2d616374696f6e730601000000000000000a0000000100000007000000000000004554482d55534400803424383a00000000c2eb0b000000000200000001000002000000000000000000000007000000000000004254432d555344014059730700000000000100000000000007000000000000004254432d555344014059730700000000000101000000000000000000000000000000000000000000000000000000000000000005000700000000000000000000000000000000000000000000000000000000000000000000000000000002"
+            "ffffffffffffffff62756c6b2d616374696f6e730301000000000000000a0000000100000007000000000000004554482d55534400803424383a00000000c2eb0b000000000200000001000002000000000000000000000007000000000000004254432d555344014059730700000000000100000000000007000000000000004254432d555344014059730700000000000101000000000000000000000000000000000000000000000000000000000000000005000700000000000000000000000000000000000000000000000000000000000000000000000000000002"
         );
     }
 
@@ -622,7 +620,7 @@ mod tests {
         )
         .expect("signable bytes");
 
-        assert!(signable.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06"));
+        assert!(signable.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x05"));
         let ordinal_offset = 21 + 8;
         assert_eq!(
             u32::from_le_bytes(
@@ -653,7 +651,7 @@ mod tests {
             std::slice::from_ref(&liquidator),
         )
         .unwrap();
-        assert!(direct.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06"));
+        assert!(direct.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x05"));
 
         let nested = Action::MultisigPropose(MultisigPropose {
             multisig: Pubkey::new_from_array([2; 32]),
@@ -724,7 +722,7 @@ mod tests {
 
         assert_eq!(
             transaction.signature.to_string(),
-            "4v3AfcbMD2Ub9gGdJVyYEgvUDYeP75JbKz5dxhbnveUSmQ7vNPWtR5FZBLVT2z6ADUYX2tBbSAoExNNtscKjjM18"
+            "3qZAVH4CYuTzQLRTJnXR1LycyfxgrTPVnCkM5G1H3iZx38wYNinKczFcevdeZtQbJFP5tTEJ3bozMNHE55n4NBqn"
         );
     }
 
@@ -743,7 +741,7 @@ mod tests {
         )
         .expect("signable bytes");
 
-        assert_eq!(u32::from_le_bytes(signable[29..33].try_into().unwrap()), 57);
+        assert_eq!(u32::from_le_bytes(signable[8..12].try_into().unwrap()), 57);
     }
 
     #[test]
@@ -763,7 +761,7 @@ mod tests {
         )
         .expect("signable bytes");
 
-        assert_eq!(u32::from_le_bytes(signable[29..33].try_into().unwrap()), 61);
+        assert_eq!(u32::from_le_bytes(signable[8..12].try_into().unwrap()), 61);
     }
 
     #[test]
@@ -982,7 +980,7 @@ mod tests {
     }
 
     #[test]
-    fn market_order_without_slippage_uses_fixed_v12_fields() {
+    fn market_order_without_slippage_preserves_legacy_fields() {
         let (tx, _) = make_market_order_tx();
         let current = Transaction::raw_signable_bytes(
             SignatureDomain::Devnet,
@@ -992,7 +990,7 @@ mod tests {
         )
         .expect("serialize current market signing payload");
 
-        let mut legacy = b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x06".to_vec();
+        let mut legacy = Vec::new();
         legacy.extend_from_slice(&1u64.to_le_bytes());
         legacy.extend_from_slice(&0u32.to_le_bytes());
         legacy.extend_from_slice(&7u64.to_le_bytes());
@@ -1001,8 +999,6 @@ mod tests {
         legacy.extend_from_slice(&25_000_000u64.to_le_bytes());
         legacy.push(0);
         legacy.push(0);
-        legacy.push(0); // absent builder code
-        legacy.push(0); // absent slippage
         legacy.extend_from_slice(&43u64.to_le_bytes());
         legacy.extend_from_slice(tx.account.as_ref());
         legacy.push(SignatureDomain::Devnet as u8);

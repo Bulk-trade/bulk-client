@@ -61,9 +61,14 @@ Pricing JSON now uses `oracleSource`, accepting a name (`"Pyth"`, `"Bulk"`, or
 `"both"` value remain accepted. Rust uses `PricingAdmin::oracle_source` and
 combines sources with `OracleSource::Bulk | OracleSource::BIP`.
 
-Transactions created by this client omit the `version` field and always use signing schema 6:
-`u64::MAX_le || "bulk-actions" || 6_u8 || bincode(actions) || nonce_le_u64 || account_bytes || signature_domain_u8`.
-There is no action-dependent schema selection in this V12 client.
+Transactions omit the `version` field. Rust and Python select the highest required
+signing schema across the complete action tree, matching SDK V12. Plain faucet and
+limit-order transactions preserve legacy bytes. Market slippage selects schema 2,
+builder codes schema 3, leaf conditionals schema 4, liquidator config schema 5,
+and ISO transfers, nonzero oracle volumes or equity scaling, rebates, and rotation
+select schema 6. Negative-zero extension fields also select schema 6. Schemas 2–6
+use `u64::MAX_le || "bulk-actions" || schema_u8` before the schema-specific actions;
+all payloads append the nonce, account, and network signature domain.
 
 Risk configuration on `jon/iso-reform` uses `max_loss`, `eloss_floor`, `max_pliq`,
 `margin_buffer`, `corr_discount`, `cascade_factor`, and `eloss_timescale`.
@@ -393,10 +398,28 @@ wire ordinal 70.
 
 ## V12 SDK compatibility
 
-This branch targets SDK V12 `093af46a8e`, using fixed signing schema 6 without an explicit transaction version. All 71 action ordinals (0–70) match that release. Added typed startup (`onStart`), rebate allocation (`rebatePoolAllocation`), and controller rotation (`rotate`) actions, plus Rust/Python signing support and native SDK golden vectors. Risk configuration retains V12's loss-policy fields; the omitted `eloss_timescale` now defaults to √6, matching SDK V12.
+This branch targets SDK V12 `093af46a8e`, using automatic signing-schema selection without an explicit transaction version. All 71 action ordinals (0–70) match that release. Added typed startup (`onStart`), rebate allocation (`rebatePoolAllocation`), and controller rotation (`rotate`) actions, plus Rust/Python signing support and native SDK golden vectors. Risk configuration retains V12's loss-policy fields; the omitted `eloss_timescale` now defaults to √6, matching SDK V12.
 
 `bulk user-admin <PUBKEY>` supports `--maxorders N`, `--use-global`, and `--global-maxorders N`; at least one update is required. Omitting `--maxorders` clears the account override, so supply it when retaining a specific account limit. SDK V12 does not have account `disabled`, router rotation, external reports, or the `orderRequests` stream; those belong to V13.
 
-`bulk action-json '<ACTION_JSON>'` (or a JSON/JSON5 filename) submits any supported typed action through the existing administrative authorization flow. Startup is an internal maintenance action and remains subject to server authorization. The Python signer supports the direct V12 administration actions; nested multisig signing remains unsupported in Python. Native CLI SDK helpers are pinned to the audited V12 revision.
+`bulk action-json '<ACTION_JSON>'` (or a JSON/JSON5 filename) submits any supported typed action through the existing administrative authorization flow. Startup is an internal maintenance action and remains subject to server authorization. The Python signer supports the direct V12 administration actions; nested multisig signing follows the same recursive schema selection in Python. Native CLI SDK helpers are pinned to the audited V12 revision.
 
 V12 risk CSV uploads use the native `RiskMatrix` layout and `E[x]`/`E[end]` columns; duration-based V13 `RiskCube` payloads are not used.
+
+## Live maker/taker tests
+
+These opt-in tests fund two fresh accounts, post an ALO bid and ask, and take both
+sides using the second account. They verify paired maker/taker fills and cancel
+remaining test-account orders. An initially empty book is supported: quotes use
+the oracle/mark price, or `BULK_MAKER_TAKER_PRICE`. Use a quiet local market.
+
+```sh
+BULK_RUN_LIVE_TESTS=1 PYTHONPATH=crates/api-python python -m pytest -s crates/api-python/tests/test_faucet_maker_taker.py
+cargo test -p bulk-client --test faucet_maker_taker -- --ignored --nocapture
+```
+
+Both default to local HTTP port 12000, WebSocket port 12001, devnet signatures,
+BTC-USD, and size 0.001. Override `BULK_HTTP_URL`, `BULK_WS_URL`,
+`BULK_SIGNATURE_DOMAIN`, `BULK_MAKER_TAKER_SYMBOL`, `BULK_MAKER_TAKER_SIZE`,
+`BULK_MAKER_TAKER_PRICE`, `BULK_MAKER_TAKER_HALF_SPREAD_BPS` (default 50),
+`BULK_MAKER_TAKER_TICK_SIZE` (default 0.1), or `BULK_TEST_TIMEOUT` (default 15 seconds).

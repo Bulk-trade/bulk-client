@@ -72,3 +72,7 @@ incremental = true
 [[test]]
 name = "rotate"
 path = "integration/rotate.rs"
+
+[[test]]
+name = "faucet_maker_taker"
+path = "integration/faucet_maker_taker.rs"

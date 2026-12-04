@@ -13,9 +13,5 @@ VECTORS = json.loads((ROOT.parent / "api-rust/src/transaction/fixtures/sdk-v12-v
 
 @pytest.mark.parametrize("vector", VECTORS, ids=lambda vector: vector["name"])
 def test_v12_direct_actions_match_sdk(vector):
-    if vector["name"] == "nested-admin":
-        with pytest.raises(Exception, match="Unknown tx type"):
-            signer.TransactionSigner.serialize_transaction(vector["actions"], 42, helpers.PUBKEY, signer.SignatureDomain.DEVNET)
-        return
     actual = signer.TransactionSigner.serialize_transaction(vector["actions"], 42, helpers.PUBKEY, signer.SignatureDomain.DEVNET)
     assert actual.hex() == vector["signable_hex"]

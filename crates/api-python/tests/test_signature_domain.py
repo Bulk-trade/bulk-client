@@ -49,7 +49,7 @@ def test_faucet_signature_matches_v12_testnet_vector():
     signer.sign_transaction(transaction, SignatureDomain.TESTNET)
 
     assert transaction["signature"] == (
-        "G9QSF4kwcxNdPjTEsn9UWyfo8ui29xLdKzo2BNsQenSjTAwCT4BqZ1jpdxjyCKprwkjALuVQeHXgTpro7JurGXR"
+        "67jDi1jnoefhfYCXFPG2DuACbnA1ChwaDp9Ucz68KphaCMbvq7dudJ4y3h6rx7G1JV1nQNMeQyYcjLK2viFoNyir"
     )
 
 

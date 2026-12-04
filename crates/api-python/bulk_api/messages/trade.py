@@ -615,7 +615,7 @@ class Fill:
     @classmethod
     def from_api(cls, data: Dict) -> 'Fill':
         return cls(
-            symbol=data.get('symbol'),
+            symbol=data.get('symbol', data.get('coin')),
             order_id=data.get('orderId'),
             price=data.get('price'),
             size=data.get('size'),
