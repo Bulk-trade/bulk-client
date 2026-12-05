@@ -1,0 +1,39 @@
+{
+  "kind": "User",
+  "name": "Parent",
+  "margin": {
+    "totalMargin": 1000.0, "availableMargin": 900.0, "marginUsed": 100.0,
+    "notional": 200.0, "realizedPnl": 0.0, "unrealizedPnl": 0.0, "fees": 0.0, "funding": 0.0
+  },
+  "positions": [{"symbol": "BTC-USD", "size": 1.0, "price": 100.0}],
+  "openOrders": [{
+    "symbol": "BTC-USD", "orderId": "parent-order", "price": 101.0,
+    "originalSize": 2.0, "size": 2.0, "filledSize": 0.0, "vwap": 0.0,
+    "maker": true, "reduceOnly": false, "orderType": "limit", "trigger": null,
+    "tif": "gtc", "status": "resting", "timestamp": 7
+  }],
+  "leverageSettings": [{"symbol": "BTC-USD", "leverage": 10.0}],
+  "subAccounts": [{"pubkey": "11111111111111111111111111111112", "name": "Trading"}],
+  "isoAccounts": [{
+    "pubkey": "11111111111111111111111111111113", "symbol": "BTC-USD",
+    "margin": {
+      "totalMargin": 60.0, "availableMargin": 35.0, "marginUsed": 25.0,
+      "notional": 300.0, "realizedPnl": 0.0, "unrealizedPnl": 0.0, "fees": 0.0, "funding": 0.0
+    },
+    "positions": [{"symbol": "BTC-USD", "size": 3.0, "price": 100.0}],
+    "openOrders": [{
+      "symbol": "BTC-USD", "orderId": "iso-order", "price": 101.0,
+      "originalSize": 4.0, "size": 4.0, "filledSize": 0.0, "vwap": 0.0,
+      "maker": true, "reduceOnly": false, "orderType": "limit", "trigger": null,
+      "tif": "gtc", "status": "resting", "timestamp": 7
+    }],
+    "pendingOnFill": [{"parentOrderId": "iso-order", "actions": [{"cxa": {"c": []}}]}]
+  }, {
+    "pubkey": "11111111111111111111111111111114", "symbol": "SOL-USD",
+    "margin": {
+      "totalMargin": 0.0, "availableMargin": 0.0, "marginUsed": 0.0,
+      "notional": 0.0, "realizedPnl": 0.0, "unrealizedPnl": 0.0, "fees": 0.0, "funding": 0.0
+    },
+    "positions": [], "openOrders": []
+  }]
+}

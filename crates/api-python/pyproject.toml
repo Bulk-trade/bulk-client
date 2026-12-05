@@ -4,8 +4,10 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bulk-client"
-version = "0.1.2"
+version = "0.1.3"
 description = "High-performance Python SDK for BULK"
+authors = [{ name = "junbug01", email = "junaid@bulk.trade" }]
+readme = { text = "HTTP and WebSocket clients for BULK, with isolated account pools and explicit ISO margin transfers. Documentation: https://github.com/Bulk-trade/bulk-client", content-type = "text/markdown" }
 requires-python = ">=3.10"
 dependencies = [
     "pandas>=2.2.0",
@@ -16,7 +18,7 @@ dependencies = [
     "base58>=2.1.0",
     "sortedcontainers>=2.4.0",
     "aiohttp>=3.11",
-    "bulk-keychain>=0.1.5",
+    "bulk-keychain>=0.1.35",
     "requests>=2.31.0",
     "solders>=0.26.0",
 ]

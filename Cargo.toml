@@ -3,7 +3,7 @@ members = ["crates/api-rust", "crates/api-python", "crates/cli"]
 exclude = ["crates/cli-sdk"]
 
 [workspace.package]
-authors = ["Bulk"]
+authors = ["junbug01 <junaid@bulk.trade>"]
 repository = "https://github.com/Bulk-trade/bulk-client"
 license = "Apache-2.0"
 edition = "2021"

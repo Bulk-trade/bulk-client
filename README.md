@@ -9,8 +9,8 @@
 <p align="center">
   <a href="https://crates.io/crates/bulk-client"><img src="https://img.shields.io/crates/v/bulk-client.svg" alt="crates.io" /></a>
   <a href="https://crates.io/crates/bulk-cli"><img src="https://img.shields.io/crates/v/bulk-cli.svg?label=bulk-cli" alt="bulk-cli" /></a>
-  <a href="https://pypi.org/project/bulk-client"><img src="https://img.shields.io/pypi/v/bulk-client.svg?v=0.1.2" alt="PyPI" /></a>
-  <a href="https://docs.rs/bulk-client"><img src="https://img.shields.io/docsrs/bulk-client.svg?v=0.1.2" alt="docs.rs" /></a>
+  <a href="https://pypi.org/project/bulk-client"><img src="https://img.shields.io/pypi/v/bulk-client.svg?v=0.1.3" alt="PyPI" /></a>
+  <a href="https://docs.rs/bulk-client"><img src="https://img.shields.io/docsrs/bulk-client.svg?v=0.1.3" alt="docs.rs" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License" /></a>
 </p>
 
@@ -40,6 +40,19 @@ pip install bulk-client
 - **Builder codes** - Optional builder-code fees encoded as `builderCode` payloads on routed limit/market orders
 - **Sub-accounts & multisig** - First-class support for sub-account management and multisig smart accounts
 - **Ed25519 signing** - Native signing with wincode binary serialization
+
+## Account Pools
+
+Full account responses expose account-local margin, positions and orders. Attached
+ISO lanes appear in `iso_accounts`, and ordinary child references in `sub_accounts`.
+Each ISO lane retains its own margin and activity; tagged ISO WebSocket updates
+are kept separate from the parent cache. A replacement snapshot removes stale
+lane state. Standalone ISO subscriptions continue to expose that lane as the
+primary account.
+
+Internal transfers can supply the perpetual `symbol` to create or fund an ISO
+lane, with `to` naming its parent. Fund the lane before placing ISO orders.
+Closing a position does not automatically return positive lane collateral.
 
 ## Administrative actions
 

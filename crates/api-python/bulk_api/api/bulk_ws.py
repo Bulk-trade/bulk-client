@@ -8,6 +8,7 @@ import json
 import logging
 import time
 from argparse import Action
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Callable, Any, Set, Union
 from enum import Enum
 
@@ -19,7 +20,7 @@ from bulk_api.common.inventory import Inventory, Pnl
 from bulk_api.common.signer import SignatureDomain, TransactionSigner
 from bulk_api.messages import SubscriptionRequest
 from bulk_api.messages.account import AccountSnapshot, Margin, \
-    LeverageSetting, MarginUpdate, PositionUpdate, OrderState
+    IsoAccountSnapshot, LeverageSetting, MarginUpdate, Position, PositionUpdate, OrderState
 from bulk_api.messages.md import Ticker, Trade, L2Snapshot, L2Delta, Candle
 from bulk_api.messages.trade import ApproveBuilderCode, OrderResponse, Fill, CancelOrder, LimitOrder, CancelAll, MarketOrder, OraclePrice, RevokeBuilderCode
 from bulk_api.messages.trade import DEFAULT_MARKET_SLIPPAGE_BPS
@@ -33,6 +34,21 @@ class ConnectionState(Enum):
     CONNECTING = 1
     CONNECTED = 2
     RECONNECTING = 3
+
+
+@dataclass
+class IsoAccountState:
+    """Current cache for one isolated pool, separate from the primary account.
+
+    Margin is unknown for a lane first seen in a forwarded delta. Parent streams
+    do not carry incremental ISO margin; a later snapshot supplies that value.
+    """
+    pubkey: str
+    symbol: str
+    margin: Optional[Margin] = None
+    inventory: Inventory = field(default_factory=Inventory)
+    open_orders: Dict[str, OrderState] = field(default_factory=dict)
+    pending_on_fill: List[Dict] = field(default_factory=list)
 
 
 class BulkWebSocketClient:
@@ -114,6 +130,8 @@ class BulkWebSocketClient:
         self.account_snapshot: Optional[AccountSnapshot] = None
         self.margin: Optional[Margin] = None
         self.leverage_settings: Dict[str, LeverageSetting] = {}
+        self.iso_accounts: Dict[str, IsoAccountState] = {}
+        self._account_pubkey: Optional[str] = None
 
         # Request ID for post requests
         self.request_id = 0
@@ -219,19 +237,27 @@ class BulkWebSocketClient:
         """Get latest Ticker for a symbol"""
         return self.tickers.get(symbol)
 
-    def get_orders(self, symbol: Optional[str] = None) -> List[OrderState]:
-        """Get open orders, optionally filtered by symbol"""
+    def get_orders(self, symbol: Optional[str] = None, *, iso_pubkey: Optional[str] = None) -> List[OrderState]:
+        """Get account-local orders, optionally selecting an isolated pool."""
         if symbol:
             return [
-                order for order in self.open_orders.values()
+                order for order in self.get_order_map(iso_pubkey).values()
                 if order.symbol == symbol
             ]
         else:
-            return list(self.open_orders.values())
+            return list(self.get_order_map(iso_pubkey).values())
 
-    def get_order_map(self) -> Dict[str, OrderState]:
-        """Get open orders"""
-        return self.open_orders
+    def get_order_map(self, iso_pubkey: Optional[str] = None) -> Dict[str, OrderState]:
+        """Get the primary order map or one isolated pool's order map."""
+        if iso_pubkey is None:
+            return self.open_orders
+        if iso_pubkey in self.iso_accounts:
+            return self.iso_accounts[iso_pubkey].open_orders
+        return {}
+
+    def get_iso_account(self, pubkey: str) -> Optional[IsoAccountState]:
+        """Get an isolated pool's current inventory, orders and snapshot margin."""
+        return self.iso_accounts.get(pubkey)
 
     def get_pnl(self) -> Pnl:
         """Calculate P&L using Inventory class"""
@@ -864,13 +890,23 @@ class BulkWebSocketClient:
         """Handle account updates - emits typed objects"""
         account_data = data.get("data", {})
         update_type = account_data.get("type")
+        if (
+            account_data.get('iso') and not account_data.get('isoPubkey')
+            and (self.account_snapshot is None or self.account_snapshot.kind != 'IsoAccount')
+        ):
+            self.logger.warning("Ignoring ISO account update without isoPubkey")
+            return
         match update_type:
             case "accountSnapshot":
-                await self._handle_account_snapshot(account_data)
+                await self._handle_account_snapshot(
+                    account_data, data.get('topic', '').removeprefix('account.') or None,
+                )
             case "orderUpdate":
                 await self._handle_order_update(account_data)
             case "marginUpdate":
-                await self._handle_margin_update(account_data)
+                await self._handle_margin_update(
+                    account_data, self.iso_accounts.get(data.get('topic', '').removeprefix('account.')),
+                )
             case "positionUpdate":
                 await self._handle_position_update(account_data)
             case "fill":
@@ -878,41 +914,33 @@ class BulkWebSocketClient:
             case "leverageUpdate":
                 await self._handle_leverage_update(account_data)
 
-    async def _handle_account_snapshot(self, data: Dict):
+    async def _handle_account_snapshot(self, data: Dict, pubkey: Optional[str] = None):
         """
         Handle account snapshot
         Emits: AccountSnapshot object
         """
         # Parse using AccountSnapshot.from_api
         snapshot = AccountSnapshot.from_api(data)
+        if (
+            snapshot.kind == 'IsoAccount'
+            and pubkey is not None
+            and self.account_snapshot is not None
+            and self.account_snapshot.kind != 'IsoAccount'
+            and (pubkey in self.iso_accounts or snapshot.parent == self._account_pubkey)
+        ):
+            self._replace_iso_account(
+                pubkey, snapshot.positions[0].symbol if snapshot.positions else '', snapshot,
+            )
+            await self._emit_event(Topic.ACCOUNT, snapshot)
+            return
 
         # Store state
         self.account_snapshot = snapshot
         self.margin = snapshot.margin
+        if pubkey is not None:
+            self._account_pubkey = pubkey
 
-        # A replacement snapshot is authoritative for derivative exposure.
-        # Keep cash and aggregate trading metrics owned by the shared inventory.
-        symbols = {pos.symbol for pos in snapshot.positions}
-        for symbol in list(self.inventory.positions):
-            if symbol not in symbols and symbol != self.inventory.stable:
-                position = self.inventory.positions.pop(symbol)
-                # Callers may retain a Position reference across reconnects.
-                position.quantity = position.vwap = position.fair_price = 0.0
-                position.realized_pnl = position.unrealized_pnl = 0.0
-                position.margin = position.mm = position.mmr = position.liquidation_price = 0.0
-
-        # Update retained Position objects in place.
-        for pos in snapshot.positions:
-            position = self.inventory.position_for(pos.symbol)
-            position.quantity = pos.size
-            position.vwap = pos.price
-            position.fair_price = pos.fair_price
-            position.realized_pnl = pos.realized_pnl
-            position.unrealized_pnl = pos.unrealized_pnl
-            position.mm = pos.maintenance_margin
-            position.mmr = pos.lambda_
-            position.margin = pos.risk_allocation
-            position.liquidation_price = pos.liquidation_price
+        self._replace_inventory_positions(self.inventory, snapshot.positions)
 
         # Replace maps in place so references held by consumers stay current.
         self.open_orders.clear()
@@ -922,6 +950,17 @@ class BulkWebSocketClient:
         self.leverage_settings.clear()
         for lev in snapshot.leverage_settings:
             self.leverage_settings[lev.symbol] = lev
+
+        # A parent snapshot is authoritative for the complete set of ISO lanes.
+        pubkeys = {pool.pubkey for pool in snapshot.iso_accounts}
+        for pubkey in list(self.iso_accounts):
+            if pubkey not in pubkeys:
+                pool = self.iso_accounts.pop(pubkey)
+                self._replace_inventory_positions(pool.inventory, [])
+                pool.open_orders.clear()
+                pool.pending_on_fill.clear()
+        for pool_snapshot in snapshot.iso_accounts:
+            self._replace_iso_account(pool_snapshot.pubkey, pool_snapshot.symbol, pool_snapshot)
 
         # Emit typed event
         await self._emit_event(Topic.ACCOUNT, snapshot)
@@ -933,7 +972,61 @@ class BulkWebSocketClient:
             f"Orders={len(snapshot.open_orders)}"
         )
 
-    async def _handle_margin_update(self, data: Dict):
+    @staticmethod
+    def _replace_inventory_positions(inventory: Inventory, positions: List[Position]):
+        # A replacement snapshot is authoritative for derivative exposure.
+        # Keep cash and aggregate trading metrics owned by the shared inventory.
+        symbols = {pos.symbol for pos in positions}
+        for symbol in list(inventory.positions):
+            if symbol not in symbols and symbol != inventory.stable:
+                position = inventory.positions.pop(symbol)
+                # Callers may retain a Position reference across reconnects.
+                position.quantity = position.vwap = position.fair_price = 0.0
+                position.realized_pnl = position.unrealized_pnl = 0.0
+                position.margin = position.mm = position.mmr = position.liquidation_price = 0.0
+
+        # Update retained Position objects in place.
+        for pos in positions:
+            position = inventory.position_for(pos.symbol)
+            position.quantity = pos.size
+            position.vwap = pos.price
+            position.fair_price = pos.fair_price
+            position.realized_pnl = pos.realized_pnl
+            position.unrealized_pnl = pos.unrealized_pnl
+            position.mm = pos.maintenance_margin
+            position.mmr = pos.lambda_
+            position.margin = pos.risk_allocation
+            position.liquidation_price = pos.liquidation_price
+
+    def _replace_iso_account(self, pubkey: str, symbol: str, snapshot: Union[AccountSnapshot, IsoAccountSnapshot]):
+        pool = self.iso_accounts.get(pubkey)
+        if pool is None:
+            pool = IsoAccountState(pubkey, symbol)
+            self.iso_accounts[pubkey] = pool
+        elif symbol:
+            pool.symbol = symbol
+        pool.margin = snapshot.margin
+        self._replace_inventory_positions(pool.inventory, snapshot.positions)
+        pool.open_orders.clear()
+        for order in snapshot.open_orders:
+            pool.open_orders[order.order_id] = order
+        pool.pending_on_fill[:] = snapshot.pending_on_fill
+
+    def _iso_account_for_update(self, data: Dict) -> Optional[IsoAccountState]:
+        pubkey = data.get('isoPubkey')
+        if pubkey is None or (
+            self.account_snapshot is not None
+            and self.account_snapshot.kind == 'IsoAccount'
+            and pubkey == self._account_pubkey
+        ):
+            return None
+        pool = self.iso_accounts.get(pubkey)
+        if pool is None:
+            pool = IsoAccountState(pubkey, data.get('symbol', data.get('sym', '')))
+            self.iso_accounts[pubkey] = pool
+        return pool
+
+    async def _handle_margin_update(self, data: Dict, pool: Optional[IsoAccountState] = None):
         """
         Handle margin update
         Emits: MarginUpdate object
@@ -942,7 +1035,10 @@ class BulkWebSocketClient:
         margin_update = MarginUpdate.from_api(data)
 
         # Update margin (convert MarginUpdate to Margin for storage)
-        self.margin = Margin.from_api(data)
+        if pool is None:
+            self.margin = Margin.from_api(data)
+        else:
+            pool.margin = Margin.from_api(data)
 
         # Emit typed event
         await self._emit_event(Topic.MARGIN, margin_update)
@@ -961,7 +1057,8 @@ class BulkWebSocketClient:
         # Parse using PositionUpdate.from_api
         pos = PositionUpdate.from_api(data)
 
-        position = self.inventory.position_for(pos.symbol)
+        pool = self._iso_account_for_update(data)
+        position = (pool.inventory if pool is not None else self.inventory).position_for(pos.symbol)
         position.quantity = pos.size
         position.vwap = pos.price
         position.fair_price = pos.fair_price
@@ -981,10 +1078,12 @@ class BulkWebSocketClient:
         Emits: OpenOrder object for placed, order_id for cancelled
         """
         state = OrderState.from_api(data)
+        pool = self._iso_account_for_update(data)
+        orders = pool.open_orders if pool is not None else self.open_orders
         if state.status.is_terminal():
-            self.open_orders.pop(state.order_id, None)
+            orders.pop(state.order_id, None)
         else:
-            self.open_orders[state.order_id] = state
+            orders[state.order_id] = state
 
         await self._emit_event(Topic.ORDER, state)
 
@@ -996,19 +1095,22 @@ class BulkWebSocketClient:
         """
         # Parse using Fill.from_api
         fill = Fill.from_api(data)
+        pool = self._iso_account_for_update(data)
+        inventory = pool.inventory if pool is not None else self.inventory
+        orders = pool.open_orders if pool is not None else self.open_orders
 
         # Update inventory using your Inventory class
         side_value = 1 if fill.side == Side.BUY else -1
-        self.inventory.traded(fill.symbol, side_value, fill.size, fill.price)
+        inventory.traded(fill.symbol, side_value, fill.size, fill.price)
 
         # Update open orders
-        if fill.order_id in self.open_orders:
-            order = self.open_orders[fill.order_id]
+        if fill.order_id in orders:
+            order = orders[fill.order_id]
             order.size -= fill.size
             order.size_done = order.size_done + fill.size
 
             if order.size <= 0:
-                del self.open_orders[fill.order_id]
+                del orders[fill.order_id]
 
         # Emit typed event
         await self._emit_event(Topic.FILL, fill)

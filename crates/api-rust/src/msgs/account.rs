@@ -176,6 +176,14 @@ pub struct PositionInfo {
     pub liquidation_price: f64,
     #[serde(rename = "maintenanceMargin", default)]
     pub maintenance_margin: f64,
+    #[serde(default)]
+    pub iso: bool,
+    #[serde(
+        default,
+        rename = "isoPubkey",
+        deserialize_with = "deserialize_optional_pubkey"
+    )]
+    pub iso_pubkey: Option<Pubkey>,
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -235,6 +243,16 @@ pub struct OrderState {
     pub timestamp: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default)]
+    pub iso: bool,
+    #[serde(
+        default,
+        rename = "isoPubkey",
+        deserialize_with = "deserialize_optional_pubkey"
+    )]
+    pub iso_pubkey: Option<Pubkey>,
+    #[serde(default, rename = "pendingOnFill")]
+    pub pending_on_fill: Option<PendingOnFillPlan>,
 }
 
 impl OrderState {
@@ -274,6 +292,14 @@ pub struct Fill {
     #[serde(rename = "counterpartyHint", default)]
     pub cpty: String,
     pub reason: Option<String>,
+    #[serde(default)]
+    pub iso: bool,
+    #[serde(
+        default,
+        rename = "isoPubkey",
+        deserialize_with = "deserialize_optional_pubkey"
+    )]
+    pub iso_pubkey: Option<Pubkey>,
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -301,18 +327,71 @@ pub struct CommissionApproval {
 // Full Account (HTTP response)
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// The inner payload of a `fullAccount` HTTP response.
-///
+/// The account-local payload shared by `fullAccount` and WebSocket snapshots.
+/// ISO activity remains in `iso_accounts`; ordinary subaccounts are references.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[allow(unused)]
 pub struct AccountData {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_pubkey")]
+    pub parent: Option<Pubkey>,
+    #[serde(default)]
+    pub sub_accounts: Vec<SubAccountRef>,
+    #[serde(default)]
+    pub iso_accounts: Vec<IsoAccountSnapshot>,
     pub positions: Vec<PositionInfo>,
     pub open_orders: Vec<OrderState>,
     pub margin: Margin,
     pub leverage_settings: Vec<LeverageSetting>,
     #[serde(default, rename = "builderCodeApprovals")]
     pub commission_approvals: Option<Vec<CommissionApproval>>,
+    #[serde(default)]
+    pub pending_on_fill: Vec<PendingOnFillPlan>,
+}
+
+/// Ordinary subaccounts carry identity only; query their own account for activity.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SubAccountRef {
+    #[serde(with = "crate::msgs::serde_pubkey")]
+    pub pubkey: Pubkey,
+    #[serde(default)]
+    pub name: String,
+}
+
+/// A separate ISO margin pool. Its pubkey identifies all enclosed activity.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IsoAccountSnapshot {
+    #[serde(with = "crate::msgs::serde_pubkey")]
+    pub pubkey: Pubkey,
+    pub symbol: String,
+    pub margin: Margin,
+    pub positions: Vec<PositionInfo>,
+    pub open_orders: Vec<OrderState>,
+    #[serde(default)]
+    pub pending_on_fill: Vec<PendingOnFillPlan>,
+}
+
+/// Unfired OnFill registration, distinct from a registered conditional order.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingOnFillPlan {
+    pub parent_order_id: String,
+    /// Preserve the server's action payloads, including optional conditional fields.
+    pub actions: Vec<serde_json::Value>,
+}
+
+fn deserialize_optional_pubkey<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Pubkey>, D::Error> {
+    use std::str::FromStr;
+    Option::<String>::deserialize(deserializer)?
+        .map(|value| Pubkey::from_str(&value).map_err(serde::de::Error::custom))
+        .transpose()
 }
 
 //
@@ -322,6 +401,130 @@ pub struct AccountData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn account_pools_preserve_separate_activity_and_ordinary_references() {
+        let account: AccountData =
+            serde_json::from_str(include_str!("fixtures/account-pools.json")).unwrap();
+        assert_eq!(account.kind, "User");
+        assert_eq!(account.name.as_deref(), Some("Parent"));
+        assert_eq!(account.margin.total_margin, 1000.0);
+        assert_eq!(account.positions[0].size, 1.0);
+        assert_eq!(account.open_orders[0].order_id, "parent-order");
+        assert_eq!(account.sub_accounts.len(), 1);
+        assert_eq!(
+            account.sub_accounts[0].pubkey.to_string(),
+            "11111111111111111111111111111112"
+        );
+        assert_eq!(account.sub_accounts[0].name, "Trading");
+        assert_eq!(account.iso_accounts.len(), 2);
+        assert_eq!(account.iso_accounts[0].margin.total_margin, 60.0);
+        assert_eq!(account.iso_accounts[0].symbol, "BTC-USD");
+        assert_eq!(account.iso_accounts[0].positions[0].size, 3.0);
+        assert_eq!(account.iso_accounts[0].open_orders[0].order_id, "iso-order");
+        assert_eq!(
+            account.iso_accounts[0].pending_on_fill[0].parent_order_id,
+            "iso-order"
+        );
+        assert_eq!(
+            account.iso_accounts[0].pending_on_fill[0].actions[0],
+            serde_json::json!({"cxa": {"c": []}})
+        );
+        assert!(account.iso_accounts[1].positions.is_empty());
+        assert!(account.iso_accounts[1].pending_on_fill.is_empty());
+        assert!(account.pending_on_fill.is_empty());
+    }
+
+    #[test]
+    fn standalone_iso_rows_preserve_their_identity() {
+        let mut account: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/account-pools.json")).unwrap();
+        account["kind"] = serde_json::json!("IsoAccount");
+        account["parent"] = serde_json::json!("11111111111111111111111111111112");
+        for field in ["positions", "openOrders"] {
+            account[field][0]["iso"] = serde_json::json!(true);
+            account[field][0]["isoPubkey"] = serde_json::json!("11111111111111111111111111111113");
+        }
+        let account: AccountData = serde_json::from_value(account).unwrap();
+        assert_eq!(
+            account.parent.unwrap().to_string(),
+            "11111111111111111111111111111112"
+        );
+        assert!(account.positions[0].iso);
+        assert!(account.open_orders[0].iso);
+        assert_eq!(
+            account.positions[0].iso_pubkey.unwrap().to_string(),
+            "11111111111111111111111111111113"
+        );
+        assert_eq!(
+            account.open_orders[0].iso_pubkey,
+            account.positions[0].iso_pubkey
+        );
+    }
+
+    #[test]
+    fn legacy_accounts_default_new_pool_and_identity_fields() {
+        let mut legacy: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/account-pools.json")).unwrap();
+        for field in ["isoAccounts", "subAccounts", "kind", "name"] {
+            legacy.as_object_mut().unwrap().remove(field);
+        }
+        legacy["margin"]["aggTotalMargin"] = serde_json::json!(1060.0);
+        let account: AccountData = serde_json::from_value(legacy).unwrap();
+        assert!(account.kind.is_empty());
+        assert!(account.parent.is_none());
+        assert!(account.sub_accounts.is_empty());
+        assert!(account.iso_accounts.is_empty());
+        assert!(account.pending_on_fill.is_empty());
+        assert_eq!(account.margin.total_margin, 1000.0);
+        assert!(!account.positions[0].iso);
+        assert!(account.positions[0].iso_pubkey.is_none());
+        assert!(!account.open_orders[0].iso);
+        assert!(account.open_orders[0].iso_pubkey.is_none());
+    }
+
+    #[test]
+    fn legacy_subaccount_reference_accepts_missing_name() {
+        let reference: SubAccountRef =
+            serde_json::from_str(r#"{"pubkey":"11111111111111111111111111111112"}"#).unwrap();
+        assert_eq!(
+            reference.pubkey.to_string(),
+            "11111111111111111111111111111112"
+        );
+        assert!(reference.name.is_empty());
+    }
+
+    #[test]
+    fn malformed_pool_identity_rejects_the_snapshot() {
+        let mut account: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/account-pools.json")).unwrap();
+        account["isoAccounts"][0]["pubkey"] = serde_json::json!("invalid-key");
+        assert!(serde_json::from_value::<AccountData>(account).is_err());
+    }
+
+    #[test]
+    #[ignore = "local release decode benchmark"]
+    fn benchmark_legacy_account_decode() {
+        let mut legacy: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/account-pools.json")).unwrap();
+        for field in ["isoAccounts", "subAccounts", "kind", "name"] {
+            legacy.as_object_mut().unwrap().remove(field);
+        }
+        let legacy = serde_json::to_string(&legacy).unwrap();
+        let start = std::time::Instant::now();
+        let mut total = 0.0;
+        for _ in 0..200_000 {
+            let account: AccountData = serde_json::from_str(std::hint::black_box(&legacy)).unwrap();
+            assert_eq!(account.positions.len(), 1);
+            assert_eq!(account.open_orders.len(), 1);
+            total += std::hint::black_box(account).margin.total_margin;
+        }
+        eprintln!(
+            "legacy_account_decode: {:.2} ns/op; sum={total}",
+            start.elapsed().as_nanos() as f64 / 200_000.0
+        );
+        assert_eq!(total, 200_000_000.0);
+    }
 
     #[test]
     fn test_order_state_rejected_risk_limit() {

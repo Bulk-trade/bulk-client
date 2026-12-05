@@ -611,6 +611,8 @@ class Fill:
     side: Side
     timestamp: int
     is_maker: bool
+    iso: bool = False
+    iso_pubkey: Optional[str] = None
 
     @classmethod
     def from_api(cls, data: Dict) -> 'Fill':
@@ -621,7 +623,9 @@ class Fill:
             size=data.get('size'),
             side=Side.BUY if data.get('isBuy') else Side.SELL,
             timestamp=data.get('timestamp'),
-            is_maker=data.get('maker', False)
+            is_maker=data.get('maker', False),
+            iso=data.get('iso', False),
+            iso_pubkey=data.get('isoPubkey'),
         )
 
 

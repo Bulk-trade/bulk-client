@@ -23,6 +23,8 @@ class OrderState:
     order_type: Optional[str] = None
     reduce_only: bool = False
     tif: Optional[str] = None
+    iso: bool = False
+    iso_pubkey: Optional[str] = None
 
     def get_side(self) -> Side:
         """Get the order side"""
@@ -51,6 +53,8 @@ class OrderState:
             order_type=data.get('ot', data.get('orderType')),
             reduce_only=data.get('r', data.get('reduceOnly', False)),
             tif=data.get('tif'),
+            iso=data.get('iso', False),
+            iso_pubkey=data.get('isoPubkey'),
         )
 
 @dataclass
@@ -104,6 +108,8 @@ class Position:
     maintenance_margin: float
     lambda_: float  # Lambda value (risk parameter)
     risk_allocation: float  # C_i
+    iso: bool = False
+    iso_pubkey: Optional[str] = None
 
     @classmethod
     def from_api(cls, data: Dict) -> 'Position':
@@ -121,7 +127,9 @@ class Position:
             funding=data.get('funding', 0.0),
             maintenance_margin=data.get('maintenanceMargin', 0.0),
             lambda_=data.get('lambda', 0.0),
-            risk_allocation=data.get('riskAllocation', 0.0)
+            risk_allocation=data.get('riskAllocation', 0.0),
+            iso=data.get('iso', False),
+            iso_pubkey=data.get('isoPubkey'),
         )
 
     def is_long(self) -> bool:
@@ -161,6 +169,39 @@ class CommissionApproval:
 
 
 @dataclass
+class SubAccountRef:
+    """Ordinary child account reference; its activity is queried separately."""
+    pubkey: str
+    name: str
+
+    @classmethod
+    def from_api(cls, data: Dict) -> 'SubAccountRef':
+        return cls(pubkey=data['pubkey'], name=data.get('name', ''))
+
+
+@dataclass
+class IsoAccountSnapshot:
+    """Isolated activity whose owner is identified by the enclosing pubkey."""
+    pubkey: str
+    symbol: str
+    margin: Margin
+    positions: List[Position]
+    open_orders: List[OrderState]
+    pending_on_fill: List[Dict] = field(default_factory=list)
+
+    @classmethod
+    def from_api(cls, data: Dict) -> 'IsoAccountSnapshot':
+        return cls(
+            pubkey=data['pubkey'],
+            symbol=data.get('symbol', ''),
+            margin=Margin.from_api(data.get('margin', {})),
+            positions=[Position.from_api(pos) for pos in data.get('positions', [])],
+            open_orders=[OrderState.from_api(order) for order in data.get('openOrders', [])],
+            pending_on_fill=data.get('pendingOnFill', []),
+        )
+
+
+@dataclass
 class AccountSnapshot:
     """Complete account state snapshot"""
     margin: Margin
@@ -169,6 +210,12 @@ class AccountSnapshot:
     leverage_settings: List[LeverageSetting]
     commission_approvals: List[CommissionApproval] = field(default_factory=list)
     timestamp: int = field(default_factory=lambda: int(time.time() * 1000))
+    kind: str = ''
+    name: Optional[str] = None
+    parent: Optional[str] = None
+    iso_accounts: List[IsoAccountSnapshot] = field(default_factory=list)
+    sub_accounts: List[SubAccountRef] = field(default_factory=list)
+    pending_on_fill: List[Dict] = field(default_factory=list)
 
     @classmethod
     def from_api(cls, data: Dict) -> 'AccountSnapshot':
@@ -181,6 +228,12 @@ class AccountSnapshot:
                 CommissionApproval.from_api(approval)
                 for approval in data.get('builderCodeApprovals', [])
             ],
+            kind=data.get('kind', ''),
+            name=data.get('name'),
+            parent=data.get('parent'),
+            iso_accounts=[IsoAccountSnapshot.from_api(pool) for pool in data.get('isoAccounts', [])],
+            sub_accounts=[SubAccountRef.from_api(child) for child in data.get('subAccounts', [])],
+            pending_on_fill=data.get('pendingOnFill', []),
         )
 
     def get_position(self, symbol: str) -> Optional[Position]:
@@ -249,6 +302,8 @@ class PositionUpdate:
     maintenance_margin: float
     lambda_: float
     risk_allocation: float
+    iso: bool = False
+    iso_pubkey: Optional[str] = None
 
     @classmethod
     def from_api(cls, data: Dict) -> 'PositionUpdate':
@@ -266,5 +321,7 @@ class PositionUpdate:
             funding=data.get('funding', 0.0),
             maintenance_margin=data.get('maintenanceMargin', 0.0),
             lambda_=data.get('lambda', 0.0),
-            risk_allocation=data.get('riskAllocation', 0.0)
+            risk_allocation=data.get('riskAllocation', 0.0),
+            iso=data.get('iso', False),
+            iso_pubkey=data.get('isoPubkey'),
         )

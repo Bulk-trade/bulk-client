@@ -61,7 +61,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 use crate::msgs::account::{
-    CommissionApproval, Fill, LeverageSetting, Margin, OrderState, PositionInfo,
+    AccountData, CommissionApproval, Fill, LeverageSetting, Margin, OrderState, PendingOnFillPlan,
+    PositionInfo, SubAccountRef,
 };
 use crate::msgs::responses::Response;
 use crate::msgs::subscription::SubscriptionRequest;
@@ -107,11 +108,45 @@ use tracing::{debug, error, info, warn};
 #[derive(Debug, Clone, Default, Deserialize)]
 #[allow(unused)]
 pub struct AccountState {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub parent: Option<Pubkey>,
+    #[serde(default)]
+    pub sub_accounts: Vec<SubAccountRef>,
+    #[serde(default)]
+    pub iso_accounts: HashMap<Pubkey, IsoAccountState>,
+    #[serde(default)]
+    pub pending_on_fill: Vec<PendingOnFillPlan>,
     pub margin: Margin,
     pub positions: HashMap<String, PositionInfo>,
     pub open_orders: HashMap<String, OrderState>,
     pub leverage_settings: HashMap<String, LeverageSetting>,
     pub commission_approvals: Vec<CommissionApproval>,
+}
+
+/// Activity owned by one ISO pool, keyed by its pubkey in [`AccountState`].
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct IsoAccountState {
+    pub symbol: String,
+    /// Unknown until a snapshot supplies the pool's margin; never inferred from fills.
+    pub margin: Option<Margin>,
+    pub positions: HashMap<String, PositionInfo>,
+    pub open_orders: HashMap<String, OrderState>,
+    pub pending_on_fill: Vec<PendingOnFillPlan>,
+}
+
+impl AccountState {
+    fn iso_pool_mut(&mut self, pubkey: Pubkey, symbol: &str) -> &mut IsoAccountState {
+        self.iso_accounts
+            .entry(pubkey)
+            .or_insert_with(|| IsoAccountState {
+                symbol: symbol.to_owned(),
+                ..Default::default()
+            })
+    }
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -315,12 +350,17 @@ impl BulkWsClient {
         self.ticker_rx.borrow().clone()
     }
 
-    /// Get Current account margin.
+    /// Current subscribed account's own margin, excluding its ISO pools.
     pub fn get_margin(&self) -> Margin {
         self.account_rx.borrow().margin.clone()
     }
 
-    /// Get current position for `symbol`.
+    /// Read the current account-local state and its separate ISO pools.
+    pub fn get_account_state(&self) -> AccountState {
+        self.account_rx.borrow().clone()
+    }
+
+    /// Get the subscribed account's own position for `symbol`, excluding ISO pools.
     ///
     /// # Arguments
     /// - `symbol`: symbol to retrieve for
@@ -331,7 +371,7 @@ impl BulkWsClient {
         self.account_rx.borrow().positions.get(symbol).cloned()
     }
 
-    /// Get all positions.
+    /// Get the subscribed account's own positions, excluding ISO pools.
     pub fn get_positions(&self) -> HashMap<String, PositionInfo> {
         self.account_rx.borrow().positions.clone()
     }
@@ -400,7 +440,8 @@ impl BulkWsClient {
     // Cold reads (round-trip through actor)
     // ─────────────────────────────────────────────────────────────────────
 
-    /// Open orders, optionally filtered by symbol.
+    /// The subscribed account's own open orders, optionally filtered by symbol.
+    /// ISO child orders remain in [`AccountState::iso_accounts`].
     ///
     /// # Arguments
     /// - `symbol`: optional symbol to retrieve for
@@ -1234,59 +1275,72 @@ impl Actor {
 
         match update_type {
             "accountSnapshot" => {
-                match serde_json::from_value::<Margin>(data["margin"].clone()) {
+                let snapshot = match AccountData::deserialize(data) {
+                    Ok(snapshot) => snapshot,
                     Err(e) => {
-                        error!("account snapshot: invalid margin ({e}); retaining previous margin")
+                        error!("account snapshot: invalid payload ({e}); retaining previous state");
+                        return;
                     }
-                    Ok(margin) => {
-                        self.account_state.margin = margin.clone();
-                        self.emit(Topic::Margin, &Event::Margin(margin));
-                    }
+                };
+                self.emit(Topic::Margin, &Event::Margin(snapshot.margin.clone()));
+                for position in &snapshot.positions {
+                    self.emit(Topic::Position, &Event::Position(position.clone()));
                 }
-
-                if let Ok(positions) =
-                    serde_json::from_value::<Vec<PositionInfo>>(data["positions"].clone())
-                {
-                    for position in &positions {
-                        self.emit(Topic::Position, &Event::Position(position.clone()))
-                    }
-                    self.account_state.positions = positions
+                for order in &snapshot.open_orders {
+                    self.emit(Topic::Order, &Event::Order(order.clone()));
+                }
+                self.emit(
+                    Topic::Leverage,
+                    &Event::Leverage(snapshot.leverage_settings.clone()),
+                );
+                self.account_state = AccountState {
+                    kind: snapshot.kind,
+                    name: snapshot.name,
+                    parent: snapshot.parent,
+                    sub_accounts: snapshot.sub_accounts,
+                    iso_accounts: snapshot
+                        .iso_accounts
                         .into_iter()
-                        .map(|p| (p.symbol.clone(), p.clone()))
-                        .collect();
-                }
-
-                match serde_json::from_value::<Vec<OrderState>>(data["openOrders"].clone()) {
-                    Err(e) => error!(
-                        "account snapshot: invalid openOrders ({e}); retaining previous orders"
-                    ),
-                    Ok(orders) => {
-                        for order in &orders {
-                            self.emit(Topic::Order, &Event::Order(order.clone()))
-                        }
-                        self.account_state.open_orders = orders
-                            .into_iter()
-                            .map(|o| (o.order_id.clone(), o))
-                            .collect();
-                    }
-                }
-
-                if let Ok(leverages) =
-                    serde_json::from_value::<Vec<LeverageSetting>>(data["leverageSettings"].clone())
-                {
-                    self.emit(Topic::Leverage, &Event::Leverage(leverages.clone()));
-                    for l in leverages {
-                        self.account_state
-                            .leverage_settings
-                            .insert(l.symbol.clone(), l);
-                    }
-                }
-
-                if let Ok(approvals) = serde_json::from_value::<Vec<CommissionApproval>>(
-                    data["builderCodeApprovals"].clone(),
-                ) {
-                    self.account_state.commission_approvals = approvals;
-                }
+                        .map(|pool| {
+                            (
+                                pool.pubkey,
+                                IsoAccountState {
+                                    symbol: pool.symbol,
+                                    margin: Some(pool.margin),
+                                    positions: pool
+                                        .positions
+                                        .into_iter()
+                                        .map(|position| (position.symbol.clone(), position))
+                                        .collect(),
+                                    open_orders: pool
+                                        .open_orders
+                                        .into_iter()
+                                        .map(|order| (order.order_id.clone(), order))
+                                        .collect(),
+                                    pending_on_fill: pool.pending_on_fill,
+                                },
+                            )
+                        })
+                        .collect(),
+                    pending_on_fill: snapshot.pending_on_fill,
+                    margin: snapshot.margin,
+                    positions: snapshot
+                        .positions
+                        .into_iter()
+                        .map(|position| (position.symbol.clone(), position))
+                        .collect(),
+                    open_orders: snapshot
+                        .open_orders
+                        .into_iter()
+                        .map(|order| (order.order_id.clone(), order))
+                        .collect(),
+                    leverage_settings: snapshot
+                        .leverage_settings
+                        .into_iter()
+                        .map(|leverage| (leverage.symbol.clone(), leverage))
+                        .collect(),
+                    commission_approvals: snapshot.commission_approvals.unwrap_or_default(),
+                };
 
                 // Make the initial state available even if no later update arrives.
                 self.publish_account();
@@ -1300,12 +1354,24 @@ impl Actor {
             }
 
             "orderUpdate" => {
-                if let Ok(order) = serde_json::from_value::<OrderState>(data.clone()) {
-                    let oid = order.order_id.clone();
-                    if order.status.is_terminal() {
-                        self.account_state.open_orders.remove(&oid);
+                if let Ok(order) = OrderState::deserialize(data) {
+                    let orders = if self.account_state.kind == "IsoAccount"
+                        || (!order.iso && order.iso_pubkey.is_none())
+                    {
+                        &mut self.account_state.open_orders
+                    } else if let Some(pubkey) = order.iso_pubkey {
+                        &mut self
+                            .account_state
+                            .iso_pool_mut(pubkey, &order.symbol)
+                            .open_orders
                     } else {
-                        self.account_state.open_orders.insert(oid, order.clone());
+                        error!("ISO order update missing isoPubkey; retaining previous state");
+                        return;
+                    };
+                    if order.status.is_terminal() {
+                        orders.remove(&order.order_id);
+                    } else {
+                        orders.insert(order.order_id.clone(), order.clone());
                     }
                     self.emit(Topic::Order, &Event::Order(order));
                     self.publish_account();
@@ -1315,7 +1381,7 @@ impl Actor {
             }
 
             "marginUpdate" => {
-                if let Ok(margin) = serde_json::from_value::<Margin>(data.clone()) {
+                if let Ok(margin) = Margin::deserialize(data) {
                     self.account_state.margin = margin.clone();
                     self.publish_account();
                     self.emit(Topic::Margin, &Event::Margin(margin));
@@ -1325,10 +1391,21 @@ impl Actor {
             }
 
             "positionUpdate" => {
-                if let Ok(pos) = serde_json::from_value::<PositionInfo>(data.clone()) {
-                    self.account_state
-                        .positions
-                        .insert(pos.symbol.clone(), pos.clone());
+                if let Ok(pos) = PositionInfo::deserialize(data) {
+                    let positions = if self.account_state.kind == "IsoAccount"
+                        || (!pos.iso && pos.iso_pubkey.is_none())
+                    {
+                        &mut self.account_state.positions
+                    } else if let Some(pubkey) = pos.iso_pubkey {
+                        &mut self
+                            .account_state
+                            .iso_pool_mut(pubkey, &pos.symbol)
+                            .positions
+                    } else {
+                        error!("ISO position update missing isoPubkey; retaining previous state");
+                        return;
+                    };
+                    positions.insert(pos.symbol.clone(), pos.clone());
                     self.emit(Topic::Position, &Event::Position(pos));
                     self.publish_account();
                 } else {
@@ -1337,13 +1414,26 @@ impl Actor {
             }
 
             "fill" => {
-                if let Ok(fill) = serde_json::from_value::<Fill>(data.clone()) {
+                if let Ok(fill) = Fill::deserialize(data) {
                     let dir = fill.side.dir();
-                    if let Some(order) = self.account_state.open_orders.get_mut(&fill.order_id) {
+                    let orders = if self.account_state.kind == "IsoAccount"
+                        || (!fill.iso && fill.iso_pubkey.is_none())
+                    {
+                        &mut self.account_state.open_orders
+                    } else if let Some(pubkey) = fill.iso_pubkey {
+                        &mut self
+                            .account_state
+                            .iso_pool_mut(pubkey, &fill.symbol)
+                            .open_orders
+                    } else {
+                        error!("ISO fill missing isoPubkey; retaining previous state");
+                        return;
+                    };
+                    if let Some(order) = orders.get_mut(&fill.order_id) {
                         order.filled_size += fill.size;
                         order.signed_size -= dir * fill.size;
                         if order.signed_size * dir <= 0.0 {
-                            self.account_state.open_orders.remove(&fill.order_id);
+                            orders.remove(&fill.order_id);
                         }
                     }
                     self.publish_account();
@@ -1489,6 +1579,200 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn replay_account_updates(updates: Vec<Value>) -> Vec<AccountState> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (advance, mut receive) = mpsc::channel::<()>(1);
+        let count = updates.len();
+        let server = tokio::spawn(async move {
+            let mut socket = tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
+                .await
+                .unwrap();
+            for update in updates {
+                receive.recv().await.unwrap();
+                socket
+                    .send(Message::Text(
+                        json!({"type": "account", "data": update})
+                            .to_string()
+                            .into(),
+                    ))
+                    .await
+                    .unwrap();
+            }
+            while let Some(message) = socket.next().await {
+                if matches!(message, Ok(Message::Close(_)) | Err(_)) {
+                    break;
+                }
+            }
+        });
+        let mut client = BulkWsClient::connect(WSConfig {
+            url: format!("ws://{address}"),
+            track_account: false,
+            track_ticker: false,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let mut states = Vec::with_capacity(count);
+        for _ in 0..count {
+            advance.send(()).await.unwrap();
+            states.push(
+                time::timeout(Duration::from_secs(2), client.wait_account_changed())
+                    .await
+                    .unwrap()
+                    .unwrap(),
+            );
+            assert_eq!(
+                client.get_account_state().open_orders.len(),
+                states.last().unwrap().open_orders.len()
+            );
+            assert_eq!(
+                client.open_orders(None).await.unwrap().len(),
+                states.last().unwrap().open_orders.len()
+            );
+        }
+        client.shutdown().await;
+        time::timeout(Duration::from_secs(2), server)
+            .await
+            .unwrap()
+            .unwrap();
+        states
+    }
+
+    #[tokio::test]
+    async fn iso_deltas_do_not_overwrite_parent_account_state() {
+        let mut snapshot: Value =
+            serde_json::from_str(include_str!("../msgs/fixtures/account-pools.json")).unwrap();
+        snapshot["type"] = json!("accountSnapshot");
+        let mut replacement = snapshot.clone();
+        replacement["isoAccounts"] = json!([]);
+        replacement["leverageSettings"] = json!([]);
+        let states = replay_account_updates(vec![
+            snapshot,
+            json!({
+                "type": "orderUpdate", "ot": "limit", "status": "resting",
+                "sym": "BTC-USD", "oid": "iso-order", "px": 101.0,
+                "origSz": 4.0, "sz": 4.0, "fillSz": 0.0, "vwap": 0.0,
+                "tif": "gtc", "r": false, "mk": true, "ts": 8,
+                "iso": true, "isoPubkey": "11111111111111111111111111111113"
+            }),
+            json!({
+                "type": "positionUpdate", "symbol": "BTC-USD", "size": 5.0,
+                "price": 100.0, "iso": true,
+                "isoPubkey": "11111111111111111111111111111113"
+            }),
+            json!({
+                "type": "fill", "symbol": "BTC-USD", "orderId": "iso-order",
+                "price": 101.0, "size": 1.0, "isBuy": true, "maker": true,
+                "timestamp": 9, "iso": true,
+                "isoPubkey": "11111111111111111111111111111113"
+            }),
+            json!({
+                "type": "orderUpdate", "ot": "limit", "status": "cancelled",
+                "sym": "BTC-USD", "oid": "iso-order", "px": 101.0,
+                "origSz": 4.0, "sz": 3.0, "fillSz": 1.0, "vwap": 101.0,
+                "tif": "gtc", "r": false, "mk": true, "ts": 10,
+                "iso": true, "isoPubkey": "11111111111111111111111111111113"
+            }),
+            replacement,
+        ])
+        .await;
+        let pool = Pubkey::from_str("11111111111111111111111111111113").unwrap();
+        for state in &states {
+            assert_eq!(state.margin.total_margin, 1000.0);
+            assert_eq!(state.positions["BTC-USD"].size, 1.0);
+            assert_eq!(
+                state.open_orders.len(),
+                1,
+                "ISO orders belong to their own pool"
+            );
+            assert_eq!(state.open_orders["parent-order"].signed_size, 2.0);
+            assert_eq!(state.sub_accounts[0].name, "Trading");
+        }
+        assert_eq!(states[0].iso_accounts.len(), 2);
+        assert_eq!(
+            states[0].iso_accounts[&pool]
+                .margin
+                .as_ref()
+                .unwrap()
+                .total_margin,
+            60.0
+        );
+        assert_eq!(
+            states[0].iso_accounts[&pool].pending_on_fill[0].parent_order_id,
+            "iso-order"
+        );
+        assert_eq!(
+            states[1].iso_accounts[&pool].open_orders["iso-order"].signed_size,
+            4.0
+        );
+        assert!(states[1].iso_accounts[&pool].open_orders["iso-order"].iso);
+        assert_eq!(states[2].iso_accounts[&pool].positions["BTC-USD"].size, 5.0);
+        assert_eq!(
+            states[3].iso_accounts[&pool].open_orders["iso-order"].signed_size,
+            3.0
+        );
+        assert!(states[4].iso_accounts[&pool].open_orders.is_empty());
+        assert!(states[5].iso_accounts.is_empty());
+        assert!(states[5].leverage_settings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn unseen_iso_pool_delta_keeps_margin_unknown() {
+        let states = replay_account_updates(vec![json!({
+            "type": "positionUpdate", "symbol": "BTC-USD", "size": 5.0,
+            "price": 100.0, "iso": true,
+            "isoPubkey": "11111111111111111111111111111113"
+        })])
+        .await;
+        let pool = Pubkey::from_str("11111111111111111111111111111113").unwrap();
+        assert!(states[0].positions.is_empty());
+        assert_eq!(states[0].iso_accounts[&pool].symbol, "BTC-USD");
+        assert!(states[0].iso_accounts[&pool].margin.is_none());
+        assert_eq!(states[0].iso_accounts[&pool].positions["BTC-USD"].size, 5.0);
+    }
+
+    #[tokio::test]
+    async fn direct_iso_subscription_keeps_its_own_activity_in_primary_maps() {
+        let mut snapshot: Value =
+            serde_json::from_str(include_str!("../msgs/fixtures/account-pools.json")).unwrap();
+        snapshot["type"] = json!("accountSnapshot");
+        snapshot["kind"] = json!("IsoAccount");
+        snapshot["parent"] = json!("11111111111111111111111111111112");
+        snapshot["isoAccounts"] = json!([]);
+        snapshot["subAccounts"] = json!([]);
+        for field in ["positions", "openOrders"] {
+            snapshot[field][0]["iso"] = json!(true);
+            snapshot[field][0]["isoPubkey"] = json!("11111111111111111111111111111113");
+        }
+        let states = replay_account_updates(vec![
+            snapshot,
+            json!({
+                "type": "positionUpdate", "symbol": "BTC-USD", "size": 5.0,
+                "price": 100.0, "iso": true,
+                "isoPubkey": "11111111111111111111111111111113"
+            }),
+            json!({
+                "type": "orderUpdate", "ot": "limit", "status": "resting",
+                "sym": "BTC-USD", "oid": "parent-order", "px": 101.0,
+                "origSz": 4.0, "sz": 4.0, "fillSz": 0.0, "vwap": 0.0,
+                "tif": "gtc", "r": false, "mk": true, "ts": 8,
+                "iso": true, "isoPubkey": "11111111111111111111111111111113"
+            }),
+            json!({
+                "type": "fill", "symbol": "BTC-USD", "orderId": "parent-order",
+                "price": 101.0, "size": 1.0, "isBuy": true, "maker": true,
+                "timestamp": 9, "iso": true,
+                "isoPubkey": "11111111111111111111111111111113"
+            }),
+        ])
+        .await;
+        assert!(states.iter().all(|state| state.iso_accounts.is_empty()));
+        assert_eq!(states[1].positions["BTC-USD"].size, 5.0);
+        assert_eq!(states[2].open_orders["parent-order"].signed_size, 4.0);
+        assert_eq!(states[3].open_orders["parent-order"].signed_size, 3.0);
+    }
 
     #[tokio::test]
     async fn order_updates_publish_resting_and_terminal_state_without_margin_updates() {

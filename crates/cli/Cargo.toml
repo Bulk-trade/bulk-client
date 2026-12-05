@@ -13,7 +13,7 @@ name = "bulk"
 path = "src/main.rs"
 
 [dependencies]
-bulk-client = { version = "0.1.2", path = "../api-rust", features = ["ledger"] }
+bulk-client = { version = "0.1.3", path = "../api-rust", features = ["ledger"] }
 bincode = "1.3.3"
 
 eyre = "0.6"
