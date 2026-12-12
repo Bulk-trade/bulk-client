@@ -42,7 +42,7 @@ pub fn config_risk_action(coin: &str, csv: &str) -> eyre::Result<Action> {
 }
 
 /// Builds a collateral haircut configuration from a validated SDK CSV.
-/// The executor must include the ConfigHaircutMatrix backport.
+/// The executor must support SDK V14 ConfigHaircutMatrix.
 pub fn config_haircut_action(coin: &str, csv: &str) -> eyre::Result<Action> {
     let securities = SecurityMap::from_configs().map_err(|error| eyre::eyre!("{error:#}"))?;
     let instrument = securities

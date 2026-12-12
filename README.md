@@ -62,7 +62,7 @@ Pricing JSON now uses `oracleSource`, accepting a name (`"Pyth"`, `"Bulk"`, or
 combines sources with `OracleSource::Bulk | OracleSource::BIP`.
 
 Transactions omit the `version` field. Rust and Python select the highest required
-signing schema across the complete action tree, matching SDK V13. Plain faucet and
+signing schema across the complete action tree, matching SDK V14. Plain faucet and
 limit-order transactions retain legacy bytes. Slippage selects schema 2, builder
 codes schema 3, leaf conditionals schema 4, and liquidator configuration schema 5.
 ISO transfers, nonzero oracle volumes, rebates, and non-router rotation select
@@ -72,7 +72,7 @@ settlement costs select schema 7. Negative-zero extension fields count as nonzer
 Schemas 2–7 prefix their action layout with `u64::MAX_le || "bulk-actions" || schema_u8`;
 all signing payloads end with nonce, account, and network signature domain.
 
-V13 risk configuration uses `settle_ccy`, `maxdeficit`, `volume_scaler`,
+V14 risk configuration uses `settle_ccy`, `maxdeficit`, `volume_scaler`,
 `margin_buffer`, `corr_discount`, and `cascade_factor`. The old `max_loss`,
 `eloss_floor`, `max_pliq`, and `eloss_timescale` fields are removed.
 
@@ -401,7 +401,7 @@ wire ordinal 70.
 
 ## V13 action compatibility
 
-This branch targets SDK V13 `22f5fa1d1f928258c9e976dedb11a1f1f0115f45`. Transactions
+This branch targets SDK V14 `22f5fa1d1f928258c9e976dedb11a1f1f0115f45`. Transactions
 have no explicit release version; their actions determine the signing schema.
 
 | Action | V13 change |
@@ -472,4 +472,4 @@ risk uploads produced by market creation. The executor also accepts raw bincode.
 `scripts/update-haircut-matrix.sh BTC haircut.csv`) uploads validated collateral haircut
 observations with optional compression through admin multisig. This action uses wire
 ordinal 74 and signing schema 7. It is available on this client branch but requires an
-executor including the SDK V13 `ConfigHaircutMatrix` backport (also present in V14).
+executor supporting SDK V14 `ConfigHaircutMatrix`.
