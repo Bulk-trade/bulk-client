@@ -324,6 +324,70 @@ mod tests {
     }
 
     #[test]
+    fn haircut_config_uses_schema_seven_and_binds_nested_payloads() {
+        let signer =
+            TransactionSigner::from_private_key("11111111111111111111111111111111").unwrap();
+        for nested in [false, true] {
+            let action: Action = serde_json::from_value(
+                serde_json::json!({"configHaircutMatrix":{"payload":[1,2,3]}}),
+            )
+            .unwrap();
+            assert!(action.is_admin_multisig_action());
+            let action = if nested {
+                serde_json::from_value(
+                    serde_json::json!({"msp":{"m":signer.public_key().to_string(),"a":[action]}}),
+                )
+                .unwrap()
+            } else {
+                action
+            };
+            let mut tx = Transaction {
+                actions: vec![action],
+                nonce: 42,
+                account: signer.public_key(),
+                signer: signer.public_key(),
+                signature: Default::default(),
+            };
+            let bytes = Transaction::raw_signable_bytes(
+                SignatureDomain::Devnet,
+                tx.account,
+                tx.nonce,
+                &tx.actions,
+            )
+            .unwrap();
+            assert!(bytes.starts_with(b"\xff\xff\xff\xff\xff\xff\xff\xffbulk-actions\x07"));
+            if !nested {
+                assert_eq!(&bytes[29..33], &74u32.to_le_bytes());
+            }
+            tx.sign(&signer, SignatureDomain::Devnet).unwrap();
+            assert!(tx.verify(SignatureDomain::Devnet).unwrap());
+            let text = crate::transaction::ClearSignMessage::canonical_message(
+                SignatureDomain::Devnet,
+                tx.account,
+                tx.nonce,
+                &tx.actions,
+            )
+            .unwrap();
+            assert!(text.contains("ConfigHaircutMatrix payload=Ldp"));
+            let restored: Vec<Action> =
+                bincode::deserialize(&bincode::serialize(&tx.actions).unwrap()).unwrap();
+            assert_eq!(
+                serde_json::to_value(restored).unwrap(),
+                serde_json::to_value(&tx.actions).unwrap()
+            );
+            let action = match &mut tx.actions[0] {
+                Action::MultisigPropose(p) => &mut p.actions[0],
+                a => a,
+            };
+            let Action::ConfigHaircutMatrix(a) = action else {
+                unreachable!()
+            };
+            a.payload[0] ^= 1;
+            assert!(!tx.verify(SignatureDomain::Devnet).unwrap());
+        }
+    }
+
+    #[test]
     fn v13_actions_match_sdk_bytes_and_clear_sign_messages() {
         let fixtures: serde_json::Value =
             serde_json::from_str(include_str!("fixtures/sdk-v13-vectors.json")).unwrap();

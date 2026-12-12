@@ -242,6 +242,7 @@ action_registry! {
     ExternalFill => "externalFill",
     ExternalOrderState => "externalOrderState",
     DepthSnapshot => "depthSnapshot",
+    ConfigHaircutMatrix => "configHaircutMatrix",
 }
 
 pub(crate) struct PriceWire<'a> {

@@ -331,6 +331,10 @@ impl ClearSignMessage {
             "ConfigRegime payload={}",
             bs58::encode(action.payload.as_slice()).into_string()
         ),
+        Action::ConfigHaircutMatrix(action) => format!(
+            "ConfigHaircutMatrix payload={}",
+            bs58::encode(action.payload.as_slice()).into_string()
+        ),
         Action::ConfigRisk(action) => format!(
             "ConfigRiskMatrix payload={}",
             bs58::encode(action.payload.as_slice()).into_string()

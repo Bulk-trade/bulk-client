@@ -109,7 +109,7 @@ pub enum Action {
     // ConfigRegime = ordinal(24)
     ConfigRegime(OpaqueAction),
     // ConfigRisk = ordinal(25)
-    /// Raw bincode-serialized SDK RiskCube; calibration is performed by the executor.
+    /// SDK RiskCube payload, optionally compressed; the executor performs calibration.
     #[serde(alias = "configRiskMatrix")]
     ConfigRisk(OpaqueAction),
     // ConfigFeePolicy = ordinal(26)
@@ -256,6 +256,8 @@ pub enum Action {
     ExternalOrderState(ExternalOrderState),
     /// Cumulative depth observation at SDK ordinal 73.
     DepthSnapshot(DepthSnapshot),
+    /// Collateral haircut matrix payload at SDK ordinal 74.
+    ConfigHaircutMatrix(OpaqueAction),
 }
 
 macro_rules! dispatch {
@@ -289,6 +291,7 @@ macro_rules! dispatch {
             Action::ConfigSecurity($x) => $body,
             Action::ConfigRegime($x) => $body,
             Action::ConfigRisk($x) => $body,
+            Action::ConfigHaircutMatrix($x) => $body,
             Action::ConfigFeePolicy($x) => $body,
 
             Action::CreateSubAccount($x) => $body,
@@ -361,6 +364,7 @@ impl Action {
                 | Action::ConfigFairPrice(_)
                 | Action::ConfigVolatility(_)
                 | Action::ConfigRisk(_)
+                | Action::ConfigHaircutMatrix(_)
                 | Action::UpdateRiskConfig(_)
                 | Action::UpdateLiquidatorConfig(_)
                 | Action::UpdateAccountPolicy(_)

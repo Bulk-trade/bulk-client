@@ -1,5 +1,5 @@
 use bulk_cli_sdk::{
-    config_risk_action, config_security_actions, create_market_actions,
+    config_haircut_action, config_risk_action, config_security_actions, create_market_actions,
     create_named_market_actions, market_liquidator_action,
 };
 use bulk_client::msgs::{MarketAction, MarketAdmin, MultisigPropose, Response};
@@ -76,6 +76,10 @@ enum Command {
     #[command(name = "config-risk-matrix")]
     ConfigRiskMatrix(ConfigRiskMatrixArgs),
 
+    /// Upload collateral haircut observations (requires the executor haircut config update).
+    #[command(name = "config-haircut-matrix")]
+    ConfigHaircutMatrix(ConfigRiskMatrixArgs),
+
     /// Replace security or currency definitions in one admin multisig proposal.
     #[command(name = "config-security")]
     ConfigSecurity(ConfigSecurityArgs),
@@ -113,7 +117,7 @@ struct ConfigRiskMatrixArgs {
     /// Registered SDK security name, for example BTC.
     coin: String,
 
-    /// Path to raw risk observations with duration and cvar(99):start/end columns.
+    /// Path to the SDK risk or haircut CSV observations.
     csv: String,
 }
 
@@ -554,6 +558,9 @@ async fn main() -> eyre::Result<()> {
             args.market.dry_run,
         ),
         Command::CreateMarket(args) => (prepare_market_actions(&args, None)?, args.dry_run),
+        Command::ConfigHaircutMatrix(args) => {
+            (vec![config_haircut_action(&args.coin, &args.csv)?], false)
+        }
         Command::ConfigRiskMatrix(args) => {
             (vec![config_risk_action(&args.coin, &args.csv)?], false)
         }

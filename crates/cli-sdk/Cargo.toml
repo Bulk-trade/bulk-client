@@ -15,7 +15,7 @@ path = "src/main.rs"
 [dependencies]
 bincode = "1.3.3"
 bulk-client = { path = "../api-rust", features = ["ledger"] }
-bulk-sdk-core = { git = "ssh://git@github.com/Bulk-trade/bulk-sdk.git", rev = "a67b19f542fa32fd4bfe7843072d38b848fe11fa" }
+bulk-sdk-core = { git = "ssh://git@github.com/Bulk-trade/bulk-sdk.git", rev = "d4b037d42e4dca8b61ea88de0bb9cbb92db41a9a" }
 clap = { version = "4.5.58", features = ["derive", "env"] }
 eyre = "0.6"
 json5 = "1.3.1"
