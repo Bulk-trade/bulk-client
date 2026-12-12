@@ -10,7 +10,7 @@ usage() {
   cat >&2 <<EOF
 Usage: $0 <coin> <csv-file> [-ledger] [-url <api-url>] [-net <mainnet|testnet|devnet|local>]
 
-Uploads one coin's collateral haircut CSV using optional payload compression.
+Uploads one coin's collateral haircut CSV using zstd payload compression.
 Requires an executor supporting ConfigHaircutMatrix.
 EOF
 }
