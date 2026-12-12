@@ -77,7 +77,7 @@ V13 risk configuration uses `settle_ccy`, `maxdeficit`, `volume_scaler`,
 `eloss_floor`, `max_pliq`, and `eloss_timescale` fields are removed.
 
 The existing `config-risk-matrix` command submits the `configRisk` action (ordinal 25).
-Its opaque payload is an optionally compressed SDK `RiskCube`, containing raw observations
+Its opaque payload is a compressed SDK `RiskCube`, containing raw observations
 rather than a calibrated `RiskMatrix`. CSV input requires `side`, `threshold`, `leverage`,
 `regime`, `duration` (seconds), `cvar(99):start`, `cvar(99):end`, `p`, and `liq`.
 Losses are signed percentages of maintenance margin consumed. The executor calibrates
@@ -465,11 +465,11 @@ BTC-USD, and size 0.001. Override `BULK_HTTP_URL`, `BULK_WS_URL`,
 `BULK_MAKER_TAKER_PRICE`, `BULK_MAKER_TAKER_HALF_SPREAD_BPS` (default 50),
 `BULK_MAKER_TAKER_TICK_SIZE` (default 0.1), or `BULK_TEST_TIMEOUT` (default 15 seconds).
 
-Risk uploads use the SDK optional zstd envelope when it reduces payload size, including
+Risk uploads always use the SDK zstd envelope, including
 risk uploads produced by market creation. The executor also accepts raw bincode.
 
 `bulk-sdk config-haircut-matrix BTC haircut.csv` (or
 `scripts/update-haircut-matrix.sh BTC haircut.csv`) uploads validated collateral haircut
-observations with optional compression through admin multisig. This action uses wire
+observations with zstd compression through admin multisig. This action uses wire
 ordinal 74 and signing schema 7. It is available on this client branch but requires an
 executor including the SDK V13 `ConfigHaircutMatrix` backport (also present in V14).

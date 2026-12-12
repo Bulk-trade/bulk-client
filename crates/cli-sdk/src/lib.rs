@@ -36,7 +36,7 @@ pub fn config_risk_action(coin: &str, csv: &str) -> eyre::Result<Action> {
     Ok(Action::ConfigRisk(OpaqueAction {
         meta: Default::default(),
         payload: cube
-            .to_payload()
+            .to_bytes()
             .map_err(|error| eyre::eyre!("encode risk cube: {error}"))?,
     }))
 }
@@ -53,7 +53,7 @@ pub fn config_haircut_action(coin: &str, csv: &str) -> eyre::Result<Action> {
             .map_err(|error| eyre::eyre!("invalid haircut CSV '{csv}': {error}"))?;
     Ok(Action::ConfigHaircutMatrix(OpaqueAction {
         payload: matrix
-            .to_payload()
+            .to_bytes()
             .map_err(|error| eyre::eyre!("encode haircut matrix: {error}"))?,
         meta: Default::default(),
     }))
@@ -412,7 +412,7 @@ fn build_market_actions(plan: MarketPlan) -> eyre::Result<Vec<Action>> {
     actions.push(Action::ConfigRisk(OpaqueAction {
         meta: Default::default(),
         payload: cube
-            .to_payload()
+            .to_bytes()
             .map_err(|error| eyre::eyre!("encode risk cube: {error}"))?,
     }));
     let symbol = format!("{}-USD", plan.symbol);
@@ -522,7 +522,7 @@ mod tests {
         else {
             panic!("risk action")
         };
-        let cube = RiskCube::from_payload(&action.payload).unwrap();
+        let cube = RiskCube::from_bytes(&action.payload).unwrap();
         let securities = SecurityMap::from_configs().unwrap();
         assert_eq!(cube.instrument(), securities.mktid_for("BTC").unwrap());
         assert_eq!(cube.duration_values(), &[60.0]);
@@ -532,7 +532,7 @@ mod tests {
         assert_eq!(cube.points(bulk_sdk_core::Side::Buy)[0].loss_start, -20.0);
         assert_eq!(cube.points(bulk_sdk_core::Side::Sell)[0].loss_end, -35.0);
         // Raw uploads require no local liquidation policy or calibration.
-        assert_eq!(cube.to_payload().unwrap(), action.payload);
+        assert_eq!(cube.to_bytes().unwrap(), action.payload);
         assert!(config_risk_action("UNKNOWN_RISK_COIN", path.to_str().unwrap()).is_err());
         std::fs::write(&path, RAW_RISK_CSV.replace("cvar(99)", "E[x]")).unwrap();
         assert!(config_risk_action("BTC", path.to_str().unwrap()).is_err());
@@ -578,7 +578,7 @@ mod tests {
         let Action::ConfigRisk(action) = &actions[position] else {
             unreachable!()
         };
-        let cube = RiskCube::from_payload(&action.payload).unwrap();
+        let cube = RiskCube::from_bytes(&action.payload).unwrap();
         assert_eq!(cube.duration_values(), &[60.0]);
         assert!(matches!(actions.last(), Some(Action::AddMarket(_))));
         assert!(position < actions.len() - 1);
@@ -603,7 +603,7 @@ mod tests {
         else {
             panic!("haircut action")
         };
-        let matrix = HaircutMatrix::from_payload(&action.payload).unwrap();
+        let matrix = HaircutMatrix::from_bytes(&action.payload).unwrap();
         assert_eq!(
             matrix.instrument(),
             SecurityMap::from_configs()
@@ -632,7 +632,7 @@ mod tests {
         else {
             panic!("risk action")
         };
-        let cube = RiskCube::from_payload(&action.payload).unwrap();
+        let cube = RiskCube::from_bytes(&action.payload).unwrap();
         assert!(action.payload.len() < bincode::serialize(&cube).unwrap().len());
         std::fs::remove_file(path).unwrap();
     }
