@@ -215,3 +215,4 @@ __marimo__/
 tests/
 !crates/api-python/tests/
 !crates/api-python/tests/test_depth_snapshot.py
+.cargo/
