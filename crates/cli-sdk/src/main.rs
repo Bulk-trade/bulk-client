@@ -100,10 +100,13 @@ struct CreateMarketArgs {
     /// Executor JSON5 file supplying funding defaults and pair overrides.
     #[arg(long)]
     executor_config: PathBuf,
+    /// Standalone liquidation policy (defaults to <config-dir>/liquidation.json5).
+    #[arg(long)]
+    liquidator_config: Option<PathBuf>,
     /// Omit the currency action when the underlier already exists on the exchange.
     #[arg(long)]
     skip_currency: bool,
-    /// Read executor config, validate, and print actions without a signer.
+    /// Read configuration, validate, and print actions without a signer.
     #[arg(long)]
     dry_run: bool,
 }
@@ -530,8 +533,14 @@ fn prepare_market_actions(
             args.skip_currency,
         )?,
     };
+    let liquidator_path = args
+        .liquidator_config
+        .clone()
+        .unwrap_or_else(|| args.config_dir.join("liquidation.json5"));
     actions.push(market_liquidator_action(
-        &std::fs::read_to_string(&args.executor_config)?,
+        &std::fs::read_to_string(&liquidator_path).map_err(|error| {
+            eyre::eyre!("failed to read {}: {error}", liquidator_path.display())
+        })?,
         &format!("{}-USD", args.symbol),
     )?);
     actions.push(Action::MarketAdmin(MarketAdmin {

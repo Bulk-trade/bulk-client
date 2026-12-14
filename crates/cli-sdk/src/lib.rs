@@ -140,23 +140,19 @@ pub fn create_named_market_actions(
     build_market_actions(plan)
 }
 
-/// Builds a full liquidator update from the executor configuration.
+/// Builds a full liquidator update from a standalone liquidation policy.
 ///
 /// * Preserves local global settings and every unrelated instrument policy.
 /// * Uses the local pair override or copies the local wildcard for the new pair.
 ///
 /// # Arguments
-/// * `executor_config` - Executor JSON5 containing the full liquidator configuration.
+/// * `liquidator_config` - JSON5 containing the full liquidator configuration.
 /// * `symbol` - Traded pair name, such as PAPER-USD.
 ///
 /// # Returns
 /// A full configuration update, or an error for invalid configuration or a missing policy.
-pub fn market_liquidator_action(executor_config: &str, symbol: &str) -> eyre::Result<Action> {
-    let executor: serde_json::Value = json5::from_str(executor_config)?;
-    let mut config = executor
-        .get("liquidator")
-        .ok_or_else(|| eyre::eyre!("executor configuration has no liquidator configuration"))?
-        .clone();
+pub fn market_liquidator_action(liquidator_config: &str, symbol: &str) -> eyre::Result<Action> {
+    let mut config: serde_json::Value = json5::from_str(liquidator_config)?;
     if let Some(serde_json::Value::Object(instruments)) = config.get_mut("instruments") {
         let entries = std::mem::take(instruments)
             .into_iter()
@@ -219,10 +215,10 @@ fn read_market_plan(
     }
     let securities_dir = config_dir.join("securities");
     let currency =
-        read_security_definition(&securities_dir.join("Currencies.json"), symbol, "Currency")?;
+        read_security_definition(&securities_dir.join("currencies.json5"), symbol, "Currency")?;
     let pair = format!("{symbol}-USD");
     let perpetual =
-        read_security_definition(&securities_dir.join("Perpetuals.json"), &pair, "Perpetual")?;
+        read_security_definition(&securities_dir.join("perpetuals.json5"), &pair, "Perpetual")?;
     if perpetual.get("pccy").and_then(serde_json::Value::as_str) != Some(symbol)
         || perpetual.get("qccy").and_then(serde_json::Value::as_str) != Some("USD")
     {
@@ -257,7 +253,7 @@ fn read_security_definition(
     name: &str,
     kind: &str,
 ) -> eyre::Result<serde_json::Value> {
-    let definitions: Vec<serde_json::Value> = serde_json::from_str(&read_config(path)?)?;
+    let definitions: Vec<serde_json::Value> = json5::from_str(&read_config(path)?)?;
     select_security_definition(definitions, name, kind)
 }
 
@@ -478,7 +474,7 @@ where
 mod tests {
     use super::*;
 
-    const RAW_RISK_CSV: &str = "side,threshold,leverage,regime,cvar(99),E[x],E[end],p,liq\nBuy,5,2,-1,-45,-20,-30,0.9,0.1\nBuy,5,3,-1,-45,-20,-30,0.9,0.1\nBuy,10,2,-1,-45,-20,-30,0.9,0.1\nBuy,10,3,-1,-45,-20,-30,0.9,0.1\nSell,5,2,-1,-45,-25,-35,0.9,0.1\nSell,5,3,-1,-45,-25,-35,0.9,0.1\nSell,10,2,-1,-45,-25,-35,0.9,0.1\nSell,10,3,-1,-45,-25,-35,0.9,0.1\n";
+    const RAW_RISK_CSV: &str = "side,threshold,leverage,regime,cvar(99),E[x],E[end],p,liq\nBuy,5,2,0,-45,-20,-30,0.9,0.1\nBuy,5,3,0,-45,-20,-30,0.9,0.1\nBuy,10,2,0,-45,-20,-30,0.9,0.1\nBuy,10,3,0,-45,-20,-30,0.9,0.1\nSell,5,2,0,-45,-25,-35,0.9,0.1\nSell,5,3,0,-45,-25,-35,0.9,0.1\nSell,10,2,0,-45,-25,-35,0.9,0.1\nSell,10,3,0,-45,-25,-35,0.9,0.1\n";
 
     #[test]
     fn risk_upload_serializes_only_validated_raw_observations() {
@@ -499,7 +495,7 @@ mod tests {
         assert_eq!(cube.instrument, securities.mktid_for("BTC").unwrap());
         assert_eq!(cube.lambda_values, &[0.05, 0.1]);
         assert_eq!(cube.leverage_values, &[2.0, 3.0]);
-        assert_eq!(cube.regime_values, &[-1]);
+        assert_eq!(cube.regime_values, &[0]);
         assert_eq!(cube.long[0].eloss, -20.0);
         assert_eq!(cube.short[0].eloss_end, -35.0);
         // Raw uploads require no local liquidation policy or calibration.
@@ -519,7 +515,9 @@ mod tests {
             time_epoch_ns()
         ));
         std::fs::create_dir_all(root.join("securities")).unwrap();
-        for path in ConfigAssets::assets_under("securities").filter(|p| p.ends_with(".json")) {
+        for path in ConfigAssets::assets_under("securities")
+            .filter(|p| p.ends_with(".json") || p.ends_with(".json5"))
+        {
             let name = Path::new(path.as_ref()).file_name().unwrap();
             std::fs::write(
                 root.join("securities").join(name),
@@ -610,7 +608,7 @@ mod tests {
     }
 
     #[test]
-    fn liquidator_uses_full_executor_config_and_preserves_policies() {
+    fn liquidator_uses_standalone_config_and_preserves_policies() {
         use bulk_client::msgs::liquidator::{ExecutionMode, LiqConfig, LiqConfigByInstrument};
         let wildcard = LiqConfigByInstrument {
             symbol: "*".into(),
@@ -635,11 +633,9 @@ mod tests {
             "*": wildcard, "BTC-USD": existing
         });
         for raw in [array.clone(), object] {
-            let Action::UpdateLiquidatorConfig(updated) = market_liquidator_action(
-                &serde_json::json!({"liquidator": raw}).to_string(),
-                "FOO-USD",
-            )
-            .unwrap() else {
+            let Action::UpdateLiquidatorConfig(updated) =
+                market_liquidator_action(&raw.to_string(), "FOO-USD").unwrap()
+            else {
                 panic!("wrong action")
             };
             assert_eq!(updated.cross_exposure, config.cross_exposure);
@@ -666,10 +662,10 @@ mod tests {
         pair_policy.volume_min = 143.0;
         let mut default_policy = wildcard.clone();
         default_policy.max_exposure = 654.0;
-        let local = serde_json::json!({"liquidator": {"cross_exposure": 87654.0, "scoring_skew": 0.5, "toxicity": 12.0, "instruments": {
+        let local = serde_json::json!({"cross_exposure": 87654.0, "scoring_skew": 0.5, "toxicity": 12.0, "instruments": {
             "BTC-USD": pair_policy,
             "*": default_policy
-        }}})
+        }})
         .to_string();
         for target in ["BTC-USD", "FOO-USD"] {
             let Action::UpdateLiquidatorConfig(updated) =
@@ -701,21 +697,13 @@ mod tests {
         assert!(market_liquidator_action("{}", "FOO-USD").is_err());
         let mut missing = array.clone();
         missing["instruments"] = serde_json::json!([]);
-        assert!(market_liquidator_action(
-            &serde_json::json!({"liquidator": missing}).to_string(),
-            "FOO-USD"
-        )
-        .is_err());
+        assert!(market_liquidator_action(&missing.to_string(), "FOO-USD").is_err());
         let mut duplicate = array;
         duplicate["instruments"]
             .as_array_mut()
             .unwrap()
             .push(serde_json::to_value(wildcard).unwrap());
-        assert!(market_liquidator_action(
-            &serde_json::json!({"liquidator": duplicate}).to_string(),
-            "FOO-USD"
-        )
-        .is_err());
+        assert!(market_liquidator_action(&duplicate.to_string(), "FOO-USD").is_err());
     }
 
     #[test]
@@ -727,13 +715,15 @@ mod tests {
         ));
         std::fs::create_dir_all(root.join("securities")).unwrap();
         std::fs::write(
-            root.join("securities/Currencies.json"),
-            r#"[{"name":"FOO","type":"Currency"}]"#,
+            root.join("securities/currencies.json5"),
+            r#"// Currency definitions
+[{name: "FOO", type: "Currency",},]"#,
         )
         .unwrap();
         std::fs::write(
-            root.join("securities/Perpetuals.json"),
-            r#"[{"name":"FOO-USD","type":"Perpetual","pccy":"FOO","qccy":"USD"}]"#,
+            root.join("securities/perpetuals.json5"),
+            r#"// Perpetual definitions
+[{name: "FOO-USD", type: "Perpetual", pccy: "FOO", qccy: "USD",},]"#,
         )
         .unwrap();
         let executor = root.join("executor.json5");
