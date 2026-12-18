@@ -690,3 +690,58 @@ def _limitorder_id():
 
 if __name__ == "__main__":
     _limitorder_id()
+
+
+@dataclass
+class SweepAlgoOrder:
+    """Periodic IOC parent. Notional and account limits are checked by the server."""
+    symbol: str
+    side: Side
+    size: float
+    max_duration: int
+    periodicity: int
+    reduce_only: bool = False
+    iso: bool = False
+    builder_code: Optional[BuilderCode] = None
+    max_slippage: Optional[float] = None
+    seqno: Optional[int] = None
+    nonce: Optional[Union[str, int]] = None
+    pubkey: Optional[str] = None
+
+    def validate(self):
+        import math
+        ceiling = 86400 if isinstance(self, TWAPAlgoOrder) else 899
+        if type(self.max_duration) is not int or not 60 < self.max_duration <= ceiling:
+            raise ValueError(f"max_duration must be an integer in [61, {ceiling}] seconds")
+        if type(self.periodicity) is not int or not 10 <= self.periodicity <= 0xffffffff:
+            raise ValueError("periodicity must be a u32 integer >= 10 seconds")
+        if not math.isfinite(self.size) or self.size <= 0:
+            raise ValueError("size must be finite and positive")
+        if self.max_slippage is not None and (not math.isfinite(self.max_slippage) or self.max_slippage < 15):
+            raise ValueError("max_slippage must be finite and >= 15 bps")
+
+    def to_api(self) -> Dict:
+        self.validate()
+        payload = {"c": self.symbol, "b": self.side == Side.BUY, "sz": str(self.size),
+                   "r": self.reduce_only, "i": self.iso,
+                   "max_duration": self.max_duration, "periodicity": self.periodicity}
+        if self.builder_code is not None:
+            payload["builderCode"] = self.builder_code.to_api()
+        if self.max_slippage is not None:
+            payload["max_slippage"] = str(self.max_slippage)
+        return {"twapAlgoOrder" if isinstance(self, TWAPAlgoOrder) else "sweepAlgoOrder": payload}
+
+    def order_id(self) -> str:
+        from bulk_api.common.signer import TransactionSigner
+        if self.seqno is None or self.nonce is None or self.pubkey is None:
+            raise ValueError("order ID requires seqno, nonce and pubkey")
+        action = self.to_api()
+        next(iter(action.values())).pop("builderCode", None)
+        data = (_write_u32(self.seqno) + TransactionSigner.serialize_action(action)
+                + _write_pubkey(self.pubkey) + _write_u64(int(self.nonce)))
+        return base58.b58encode(hashlib.sha256(data).digest()).decode("utf-8")
+
+
+@dataclass
+class TWAPAlgoOrder(SweepAlgoOrder):
+    """TWAP parent, up to 24h; server enforces >= $1,000 per projected slice."""

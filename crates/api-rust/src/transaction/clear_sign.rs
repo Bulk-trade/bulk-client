@@ -139,6 +139,11 @@ impl ClearSignMessage {
         hex
     }
 
+    fn fmt_algo_decimal(value: f64) -> String {
+        let value = crate::msgs::depth_fixed_point::positive::canonicalize(value).unwrap_or(value);
+        format!("{value:.8}")
+    }
+
     fn fmt_opt(value: Option<f64>) -> String {
         value
             .map(|number| format!("{number:.8}"))
@@ -147,6 +152,18 @@ impl ClearSignMessage {
 
     fn action_line(action: &Action, framed: bool) -> String {
         match action {
+        Action::SweepAlgoOrder(order) => format!(
+            "Sweep {} {} sz={} ro={} iso={} max_duration={}s periodicity={}s max_slippage={}bps builder={:?}",
+            order.symbol, if order.is_buy { "Buy" } else { "Sell" }, Self::fmt_algo_decimal(order.size),
+            order.reduce_only, order.iso, order.max_duration, order.periodicity,
+            order.max_slippage.map(Self::fmt_algo_decimal).unwrap_or_else(|| "-".to_owned()), order.builder_code,
+        ),
+        Action::TWAPAlgoOrder(order) => format!(
+            "TWAP {} {} sz={} ro={} iso={} max_duration={}s periodicity={}s max_slippage={}bps builder={:?}",
+            order.symbol, if order.is_buy { "Buy" } else { "Sell" }, Self::fmt_algo_decimal(order.size),
+            order.reduce_only, order.iso, order.max_duration, order.periodicity,
+            order.max_slippage.map(Self::fmt_algo_decimal).unwrap_or_else(|| "-".to_owned()), order.builder_code,
+        ),
         Action::MarketOrder(order) => {
             let slippage = order
                 .slippage

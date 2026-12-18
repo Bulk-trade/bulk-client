@@ -307,3 +307,8 @@ pub(crate) mod serde_pubkey_vec {
 }
 
 pub(crate) mod depth_fixed_point;
+
+pub mod sweep;
+pub mod twap;
+pub use sweep::SweepAlgoOrder;
+pub use twap::TWAPAlgoOrder;

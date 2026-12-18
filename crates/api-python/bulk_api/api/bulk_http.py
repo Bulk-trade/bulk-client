@@ -28,6 +28,8 @@ from bulk_api.messages import (
     HistoryPage,
     LimitOrder,
     MarketOrder,
+    SweepAlgoOrder,
+    TWAPAlgoOrder,
     RiskEvent,
     RevokeBuilderCode,
     TerminalOrder,
@@ -419,7 +421,7 @@ class BulkHttpClient:
 
     def place_orders(
         self,
-        txns: list[dict | LimitOrder | MarketOrder | CancelOrder | CancelAll | ApproveBuilderCode | RevokeBuilderCode],
+        txns: list[dict | LimitOrder | MarketOrder | SweepAlgoOrder | TWAPAlgoOrder | CancelOrder | CancelAll | ApproveBuilderCode | RevokeBuilderCode],
         nonce: int | None = None,
     ) -> dict:
         """
@@ -447,7 +449,7 @@ class BulkHttpClient:
             match tx:
                 case LimitOrder():
                     order_objects.append(tx.to_api())
-                case MarketOrder():
+                case MarketOrder() | SweepAlgoOrder() | TWAPAlgoOrder():
                     order_objects.append(tx.to_api())
                 case CancelOrder():
                     order_objects.append(tx.to_api())

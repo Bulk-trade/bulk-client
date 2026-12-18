@@ -243,6 +243,8 @@ action_registry! {
     ExternalOrderState => "externalOrderState",
     DepthSnapshot => "depthSnapshot",
     ConfigHaircutMatrix => "configHaircutMatrix",
+    SweepAlgoOrder => "sweepAlgoOrder",
+    TWAPAlgoOrder => "twapAlgoOrder",
 }
 
 pub(crate) struct PriceWire<'a> {

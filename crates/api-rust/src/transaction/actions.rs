@@ -8,15 +8,16 @@ use crate::msgs::risk::RiskConfigChange;
 use crate::msgs::subaccounts::{CreateSubAccount, RemoveSubAccount, RenameSubAccount, Transfer};
 use crate::msgs::{
     ActivateProtocolVersion, AddMarket, AgentWalletCreation, ApproveCommissionFee, Beacon,
-    CancelAll, CancelOrder, ConfigFunding, ConfigMakerRebateTier, DepthSnapshot, Deposit, DkgFinished,
-    DkgRound1, ExternalFill, ExternalOrderState, Faucet, FrostWithdrawStart, HarvestProviderFees,
-    InitializeVault, Join, LimitOrder, MarketAdmin, MarketOrder, Matrix, ModifyOrder,
-    NonceCommitment, OnStart, OpaqueAction, PartialSignature, PreDepositCredit, Price,
+    CancelAll, CancelOrder, ConfigFunding, ConfigMakerRebateTier, Deposit, DepthSnapshot,
+    DkgFinished, DkgRound1, ExternalFill, ExternalOrderState, Faucet, FrostWithdrawStart,
+    HarvestProviderFees, InitializeVault, Join, LimitOrder, MarketAdmin, MarketOrder, Matrix,
+    ModifyOrder, NonceCommitment, OnStart, OpaqueAction, PartialSignature, PreDepositCredit, Price,
     PricingAdmin, PythOracle, RebatePoolAllocation, RevokeCommissionFee, RevokePendingActivation,
     RewardSettlement, Rotate, SolanaBlockAnchor, StartPreDepositDatasetMigration,
     UpdateAccountPolicy, UpdateFrostGroup, UpdateUserSettings, UpdateValidatorSet, UserAdmin,
     WhitelistFaucet, Withdraw, WithdrawConfirmation, WithdrawFailed, WithdrawSubmitted,
 };
+use crate::msgs::{SweepAlgoOrder, TWAPAlgoOrder};
 use serde::ser::{SerializeTuple, Serializer};
 use serde::{Deserialize, Serialize};
 use solana_hash::Hash;
@@ -258,6 +259,11 @@ pub enum Action {
     DepthSnapshot(DepthSnapshot),
     /// Collateral haircut matrix payload at SDK ordinal 74.
     ConfigHaircutMatrix(OpaqueAction),
+    /// Periodic liquidity-taking parent at SDK ordinal 75.
+    SweepAlgoOrder(SweepAlgoOrder),
+    /// Time-weighted parent at SDK ordinal 76.
+    #[serde(rename = "twapAlgoOrder")]
+    TWAPAlgoOrder(TWAPAlgoOrder),
 }
 
 macro_rules! dispatch {
@@ -344,6 +350,8 @@ macro_rules! dispatch {
             Action::ExternalFill($x) => $body,
             Action::ExternalOrderState($x) => $body,
             Action::DepthSnapshot($x) => $body,
+            Action::SweepAlgoOrder($x) => $body,
+            Action::TWAPAlgoOrder($x) => $body,
         }
     };
 }
@@ -504,6 +512,16 @@ struct OrderHashAction<'a>(&'a Action);
 impl Serialize for OrderHashAction<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self.0 {
+            Action::SweepAlgoOrder(order) => {
+                let mut order = order.clone();
+                order.builder_code = None;
+                serializer.serialize_newtype_variant("Action", 75, "SweepAlgoOrder", &order)
+            }
+            Action::TWAPAlgoOrder(order) => {
+                let mut order = order.clone();
+                order.builder_code = None;
+                serializer.serialize_newtype_variant("Action", 76, "TWAPAlgoOrder", &order)
+            }
             Action::MarketOrder(order) => serializer.serialize_newtype_variant(
                 "Action",
                 0,
@@ -847,3 +865,6 @@ impl_action_from!(ExternalFill, ExternalFill);
 impl_action_from!(ExternalOrderState, ExternalOrderState);
 
 impl_action_from!(DepthSnapshot, DepthSnapshot);
+
+impl_action_from!(SweepAlgoOrder, SweepAlgoOrder);
+impl_action_from!(TWAPAlgoOrder, TWAPAlgoOrder);

@@ -21,3 +21,9 @@ signing API using the recorded account, nonce and domain. The V13 action fixture
 use the zero public key, nonce 42 and devnet when these fields are absent. Regenerate
 clear-sign text where recorded. Order ID expectations remain independent of the
 transaction signing schema.
+
+`sdk-algo-vectors.json` is generated from SDK V13
+revision `1fa14a6bf7` using its public signing, clear-sign and action-hash APIs.
+It covers Sweep and TWAP with omitted and explicit slippage, builder codes,
+reduce-only, isolated margin, and eight-decimal rounding boundaries. Account is
+the zero public key, nonce is 42, sequence is 0, and domain is devnet.
