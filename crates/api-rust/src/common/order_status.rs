@@ -42,6 +42,10 @@ pub enum OrderStatus {
     SiblingCancelled,
     // notify that trigger failed
     TriggerFailed,
+    // the account could not pay for more of the order; a part of it may have filled
+    CancelledInsufficientBudget,
+    // a Sweep or TWAP order ran out of time without a fill
+    Expired,
 }
 
 #[allow(unused)]
@@ -68,6 +72,8 @@ impl OrderStatus {
             OrderStatus::Triggered => true,
             OrderStatus::SiblingCancelled => true,
             OrderStatus::TriggerFailed => true,
+            OrderStatus::CancelledInsufficientBudget => true,
+            OrderStatus::Expired => true,
         }
     }
 
@@ -105,6 +111,8 @@ impl TryFrom<&str> for OrderStatus {
             "cancelledReduceOnly" => Ok(OrderStatus::CancelledReduceOnly),
             "canceledIOC" => Ok(OrderStatus::CancelledIOC),
             "cancelledIOC" => Ok(OrderStatus::CancelledIOC),
+            // the exchange sends this form
+            "cancelledIoc" => Ok(OrderStatus::CancelledIOC),
             "rejectedInvalid" => Ok(OrderStatus::RejectedInvalid),
             "rejectedRiskLimit" => Ok(OrderStatus::RejectedRiskLimit),
             "rejectedCrossing" => Ok(OrderStatus::RejectedCrossing),
@@ -112,6 +120,8 @@ impl TryFrom<&str> for OrderStatus {
             "triggered" => Ok(OrderStatus::Triggered),
             "siblingCancelled" => Ok(OrderStatus::SiblingCancelled),
             "triggerFailed" => Ok(OrderStatus::TriggerFailed),
+            "cancelledInsufficientBudget" => Ok(OrderStatus::CancelledInsufficientBudget),
+            "expired" => Ok(OrderStatus::Expired),
             _ => Err(format!("Unknown OrderStatus: {}", status)),
         }
     }
@@ -152,6 +162,8 @@ impl<'de> Deserialize<'de> for OrderStatus {
                 "triggered",
                 "siblingCancelled",
                 "triggerFailed",
+                "cancelledInsufficientBudget",
+                "expired",
             ];
             let name = NAMES
                 .get(ordinal as usize)
@@ -171,6 +183,40 @@ impl serde::Serialize for OrderStatus {
             serializer.serialize_str(&wire)
         } else {
             serializer.serialize_u32(*self as u32)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_names_of_the_exchange_are_known() {
+        for (name, status) in [
+            ("cancelledIoc", OrderStatus::CancelledIOC),
+            (
+                "cancelledInsufficientBudget",
+                OrderStatus::CancelledInsufficientBudget,
+            ),
+            ("expired", OrderStatus::Expired),
+        ] {
+            assert_eq!(OrderStatus::try_from(name), Ok(status));
+            assert!(status.is_terminal(), "{name}");
+        }
+    }
+
+    #[test]
+    fn signed_numbers_stay_the_same() {
+        assert_eq!(OrderStatus::RejectedDuplicate as u32, 15);
+        assert_eq!(OrderStatus::Triggered as u32, 16);
+        assert_eq!(OrderStatus::TriggerFailed as u32, 18);
+        for status in [
+            OrderStatus::CancelledInsufficientBudget,
+            OrderStatus::Expired,
+        ] {
+            let bytes = bincode::serialize(&status).unwrap();
+            assert_eq!(bincode::deserialize::<OrderStatus>(&bytes).unwrap(), status);
         }
     }
 }

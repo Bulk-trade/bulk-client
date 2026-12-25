@@ -76,6 +76,7 @@ use std::time::Duration;
 use crate::api::parts::command::Command;
 use crate::api::parts::config::WSConfig;
 use crate::api::parts::{make_nonce, Event, Topic};
+use crate::common::order_status::OrderStatus;
 use crate::common::side::Side;
 use crate::common::tif::TimeInForce;
 use crate::msgs::md::{Candle, L2Snapshot, Ticker};
@@ -1374,6 +1375,16 @@ impl Actor {
                     self.publish_account();
                 } else {
                     error!("Could not parse order event: {:?}", data);
+                    // Every status of a live order is known, so an order with another one ended.
+                    if let (Some(status), Some(oid)) =
+                        (data["status"].as_str(), data["oid"].as_str())
+                    {
+                        if OrderStatus::try_from(status).is_err() {
+                            self.account_state.open_orders.remove(oid);
+                            self.publish_account();
+                            self.emit(Topic::Error, &Event::Error(data.clone()));
+                        }
+                    }
                 }
             }
 
@@ -1496,7 +1507,18 @@ impl Actor {
                     let _ = tx.send(Ok(vec![response]));
                 }
             }
-            _ => panic!("unknown response type: {}", rtype),
+            _ => {
+                error!("Cannot read the answer to request {request_id}: {data}");
+                if let Some((request, tx)) = pending {
+                    let _ = tx.send(Err(eyre::eyre!(
+                        "cannot read the answer; the orders may have been executed: check open \
+                         orders and fills before sending them again; request: {}; response: {}",
+                        request,
+                        data
+                    )));
+                }
+                self.emit(Topic::Error, &Event::Error(data.clone()));
+            }
         }
     }
 
@@ -1751,5 +1773,120 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_finished_order_leaves_the_open_orders_whatever_its_status_is_called() {
+        let statuses = [
+            "cancelledIoc",
+            "cancelledInsufficientBudget",
+            "expired",
+            "notYetKnown",
+        ];
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (advance, mut receive) = mpsc::channel::<()>(1);
+        let server = tokio::spawn(async move {
+            let mut socket = tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
+                .await
+                .unwrap();
+            for status in statuses.into_iter().flat_map(|end| ["working", end]) {
+                receive.recv().await.unwrap();
+                let update = json!({"type": "account", "data": {
+                    "type": "orderUpdate", "ot": "sweep", "status": status,
+                    "sym": "BTC-USD", "oid": "order-1", "px": 100.0,
+                    "origSz": 2.0, "sz": 2.0, "fillSz": 0.0, "vwap": 0.0,
+                    "tif": "ioc", "r": false, "mk": false, "ts": 7
+                }});
+                socket
+                    .send(Message::Text(update.to_string().into()))
+                    .await
+                    .unwrap();
+            }
+            while let Some(message) = socket.next().await {
+                if matches!(message, Ok(Message::Close(_)) | Err(_)) {
+                    break;
+                }
+            }
+        });
+        let mut client = BulkWsClient::connect(WSConfig {
+            url: format!("ws://{address}"),
+            track_account: false,
+            track_ticker: false,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        for status in statuses {
+            for open in [1, 0] {
+                advance.send(()).await.unwrap();
+                let state = time::timeout(Duration::from_secs(2), client.wait_account_changed())
+                    .await
+                    .unwrap_or_else(|_| panic!("no update with {open} open orders for {status}"))
+                    .unwrap();
+                assert_eq!(state.open_orders.len(), open, "{status}");
+            }
+        }
+        client.shutdown().await;
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_cannot_be_read_fails_the_request_at_once() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let mut socket = tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
+                .await
+                .unwrap();
+            while let Some(Ok(message)) = socket.next().await {
+                let Message::Text(text) = message else {
+                    continue;
+                };
+                let request: Value = serde_json::from_str(&text).unwrap();
+                if request["method"] == "post" {
+                    let answer = json!({"type": "post", "id": request["id"], "data": {
+                        "type": "notYetKnown", "payload": {"oid": "order-1"}
+                    }});
+                    socket
+                        .send(Message::Text(answer.to_string().into()))
+                        .await
+                        .unwrap();
+                }
+            }
+        });
+        let client = BulkWsClient::connect(WSConfig {
+            url: format!("ws://{address}"),
+            signer: Some(
+                TransactionSigner::from_private_key("11111111111111111111111111111111").unwrap(),
+            ),
+            signature_domain: Some(SignatureDomain::Devnet),
+            track_account: false,
+            track_ticker: false,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        // The second request shows that the client still works after the first answer.
+        for _ in 0..2 {
+            let error = client
+                .place_limit_order(
+                    "BTC-USD",
+                    Side::Buy,
+                    100.0,
+                    1.0,
+                    TimeInForce::IOC,
+                    false,
+                    None,
+                    None,
+                )
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("may have been executed"), "{error}");
+            assert!(error.contains("notYetKnown"), "{error}");
+        }
+        client.shutdown().await;
+        server.await.unwrap();
     }
 }
