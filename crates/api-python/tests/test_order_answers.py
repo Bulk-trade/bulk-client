@@ -16,6 +16,9 @@ FILLED = {"filled": {"totalSz": 1.0, "avgPx": 100.0, "oid": OID}}
 RESTING = {"resting": {"oid": OID}}
 NO_BUDGET = {"cancelledInsufficientBudget": {"oid": OID, "filled_size": 0.4, "vwap": 100.0}}
 EXPIRED = {"expired": {"oid": OID, "reason": "deadline"}}
+TOO_LATE = {"transactionRejected": {"reason": "expired"}}
+UPDATE = {"ts": 7, "sym": "BTC-USD", "oid": OID, "ot": "limit", "px": 100.0, "vwap": 100.0,
+          "sz": 0.6, "fillSz": 0.4, "origSz": 1.0, "mk": True, "r": False, "tif": "gtc"}
 
 
 class OrderAnswers(unittest.IsolatedAsyncioTestCase):
@@ -60,6 +63,11 @@ class OrderAnswers(unittest.IsolatedAsyncioTestCase):
                          [OrderStatus.CANCELLED_INSUFFICIENT_BUDGET, OrderStatus.EXPIRED])
         self.assertEqual(responses[0].meta["filled_size"], 0.4)
 
+    async def test_a_refused_transaction_is_an_error_with_its_reason(self):
+        [response] = await self.place(TOO_LATE)
+        self.assertTrue(response.is_error())
+        self.assertEqual(response.message, "expired")
+
     async def test_an_answer_that_cannot_be_read_fails_the_request_at_once(self):
         with self.assertRaises(RuntimeError) as raised:
             await self.place(FILLED, {"notYetKnown": {"oid": OID}})
@@ -71,15 +79,31 @@ class OrderAnswers(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_finished_order_leaves_the_open_orders(self):
         client = BulkWebSocketClient()
-        update = {"ts": 7, "sym": "BTC-USD", "oid": OID, "ot": "limit", "px": 100.0, "vwap": 100.0,
-                  "sz": 0.6, "fillSz": 0.4, "origSz": 1.0, "mk": True, "r": False, "tif": "gtc"}
-        for status in ["cancelledIoc", "cancelledIOC", "cancelledInsufficientBudget", "expired"]:
+        for status, cancelled in {"cancelledIoc": True, "cancelledIOC": True, "cancelledInsufficientBudget": True,
+                                  "expired": True, "siblingCancelled": True, "triggerFailed": False,
+                                  "triggered": False}.items():
             with self.subTest(status):
-                await client._handle_order_update({**update, "status": "working"})
+                await client._handle_order_update({**UPDATE, "status": "working"})
                 self.assertIn(OID, client.open_orders)
-                await client._handle_order_update({**update, "status": status})
+                await client._handle_order_update({**UPDATE, "status": status})
                 self.assertFalse(client.open_orders)
-                self.assertTrue(OrderStatus.from_string(status).is_cancelled())
+                self.assertEqual(OrderStatus.from_string(status).is_cancelled(), cancelled)
+
+    async def test_a_live_order_stays_in_the_open_orders(self):
+        client = BulkWebSocketClient()
+        for status, size in {"pending": 1.0, "modified": 0.3}.items():
+            with self.subTest(status):
+                await client._handle_order_update({**UPDATE, "status": status, "sz": size})
+                self.assertEqual(client.open_orders[OID].size, size)
+
+    async def test_an_unknown_status_keeps_the_order_and_sends_an_error(self):
+        errors = []
+        client = BulkWebSocketClient(handlers={Topic.ERROR: errors.append})
+        await client._handle_order_update({**UPDATE, "status": "working"})
+        unknown = {**UPDATE, "status": "notYetKnown"}
+        await client._handle_order_update(unknown)
+        self.assertIn(OID, client.open_orders)
+        self.assertEqual(errors, [unknown])
 
 
 if __name__ == "__main__":

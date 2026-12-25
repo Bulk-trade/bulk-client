@@ -646,6 +646,8 @@ class OrderResponse:
                 return True
             case OrderStatus.REJECTED_CROSSING:
                 return True
+            case OrderStatus.TRIGGER_FAILED:
+                return True
             case _:
                 return False
 
@@ -658,6 +660,9 @@ class OrderResponse:
                 case {"error": body}:
                     # Handle error
                     responses.append(cls(order_id=None, status=OrderStatus.ERROR, message=body.get("message",None), meta=body))
+                case {"transactionRejected": body}:
+                    # The exchange refused the whole transaction, no order of it was processed
+                    responses.append(cls(order_id=None, status=OrderStatus.ERROR, message=body.get("reason"), meta=body))
                 case _:
                     status_key = next(iter(response.keys()))
                     body = response[status_key]

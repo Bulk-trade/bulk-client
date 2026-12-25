@@ -1007,7 +1007,13 @@ class BulkWebSocketClient:
         Handle order status update
         Emits: OpenOrder object for placed, order_id for cancelled
         """
-        state = OrderState.from_api(data)
+        try:
+            state = OrderState.from_api(data)
+        except ValueError as error:
+            # An unknown status can belong to a live order, so open_orders keeps what it has
+            self.logger.error(f"Cannot read an order update ({error}): {data}")
+            await self._emit_event(Topic.ERROR, data)
+            return
         if state.status.is_terminal():
             self.open_orders.pop(state.order_id, None)
         else:
