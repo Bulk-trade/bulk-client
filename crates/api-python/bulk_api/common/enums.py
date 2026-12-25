@@ -51,6 +51,10 @@ class OrderStatus(Enum):
     REJECTED_RISKLIMIT = 13
     REJECTED_INVALID = 14
     CANCEL_REJECT = 15
+    # The account could not pay for more of the order. A part of it may have filled.
+    CANCELLED_INSUFFICIENT_BUDGET = 16
+    # A Sweep or TWAP order ran out of time without a fill
+    EXPIRED = 17
 
     def __str__(self):
         """Convert to string for API"""
@@ -66,6 +70,8 @@ class OrderStatus(Enum):
 
     def is_cancelled(self) -> bool:
         """Determine if the order is cancelled or not"""
+        if self in (OrderStatus.CANCELLED_INSUFFICIENT_BUDGET, OrderStatus.EXPIRED):
+            return True
         return self.value >= OrderStatus.CANCELLED.value and self.value <= OrderStatus.CANCELLED_REDUCEONLY.value
 
     def is_placed(self) -> bool:
@@ -98,8 +104,13 @@ class OrderStatus(Enum):
                 return OrderStatus.CANCELLED_SELFCROSSING
             case "cancelledReduceOnly":
                 return OrderStatus.CANCELLED_REDUCEONLY
-            case "cancelledIOC":
+            # The exchange sends the first form
+            case "cancelledIoc" | "cancelledIOC":
                 return OrderStatus.CANCELLED_IOC
+            case "cancelledInsufficientBudget":
+                return OrderStatus.CANCELLED_INSUFFICIENT_BUDGET
+            case "expired":
+                return OrderStatus.EXPIRED
             case "rejectedCrossing":
                 return OrderStatus.REJECTED_CROSSING
             case "rejectedDuplicate":

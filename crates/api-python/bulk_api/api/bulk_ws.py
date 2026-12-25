@@ -1083,7 +1083,19 @@ class BulkWebSocketClient:
         else:
             # Parse order responses
             self.logger.debug(f"Received response: {data}")
-            order_responses = OrderResponse.from_api(data)
+            try:
+                order_responses = OrderResponse.from_api(data)
+            except Exception as error:
+                message = (
+                    f"Cannot read the answer to request {request_id} ({error}). "
+                    "Its orders may have been executed: check open orders and fills before "
+                    f"sending them again. Answer: {response_data}"
+                )
+                self.logger.error(message)
+                if future and not future.done():
+                    future.set_exception(RuntimeError(message))
+                await self._emit_event(Topic.ERROR, response_data)
+                return
 
             # Resolve the future if it exists
             if future and not future.done():
