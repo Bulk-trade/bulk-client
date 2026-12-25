@@ -1,5 +1,6 @@
 """Every answer of the exchange ends the request that waits for it."""
 import json
+import logging
 import unittest
 
 import base58
@@ -65,6 +66,12 @@ class OrderAnswers(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_refused_transaction_is_an_error_with_its_reason(self):
         [response] = await self.place(TOO_LATE)
+        self.assertTrue(response.is_error())
+        self.assertEqual(response.message, "expired")
+
+    async def test_debug_logging_does_not_turn_a_refusal_into_an_exception(self):
+        with self.assertLogs("bulk_api.api.bulk_ws", logging.DEBUG):
+            [response] = await self.place(TOO_LATE)
         self.assertTrue(response.is_error())
         self.assertEqual(response.message, "expired")
 

@@ -1164,5 +1164,6 @@ class BulkWebSocketClient:
             action = actions[i]
             action_oid = action.order_id()
 
-            if action_oid and oid not in oids:
+            # A refusal can come without an order id.
+            if action_oid and oid and oid not in oids:
                 raise RuntimeError(f"Response {i}, non-matching {oid} , response: {response}, action: {action}")
