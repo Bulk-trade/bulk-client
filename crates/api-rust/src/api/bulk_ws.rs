@@ -76,7 +76,6 @@ use std::time::Duration;
 use crate::api::parts::command::Command;
 use crate::api::parts::config::WSConfig;
 use crate::api::parts::{make_nonce, Event, Topic};
-use crate::common::order_status::OrderStatus;
 use crate::common::side::Side;
 use crate::common::tif::TimeInForce;
 use crate::msgs::md::{Candle, L2Snapshot, Ticker};
@@ -1375,16 +1374,8 @@ impl Actor {
                     self.publish_account();
                 } else {
                     error!("Could not parse order event: {:?}", data);
-                    // Every status of a live order is known, so an order with another one ended.
-                    if let (Some(status), Some(oid)) =
-                        (data["status"].as_str(), data["oid"].as_str())
-                    {
-                        if OrderStatus::try_from(status).is_err() {
-                            self.account_state.open_orders.remove(oid);
-                            self.publish_account();
-                            self.emit(Topic::Error, &Event::Error(data.clone()));
-                        }
-                    }
+                    // An unknown status can belong to a live order, so the open list keeps it.
+                    self.emit(Topic::Error, &Event::Error(data.clone()));
                 }
             }
 
@@ -1776,13 +1767,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_finished_order_leaves_the_open_orders_whatever_its_status_is_called() {
-        let statuses = [
-            "cancelledIoc",
-            "cancelledInsufficientBudget",
-            "expired",
-            "notYetKnown",
-        ];
+    async fn a_finished_order_leaves_the_open_orders_and_an_unknown_status_does_not_close_one() {
+        let finished = ["cancelledIoc", "cancelledInsufficientBudget", "expired"];
+        let statuses = finished.into_iter().chain(["notYetKnown"]);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (advance, mut receive) = mpsc::channel::<()>(1);
@@ -1790,7 +1777,7 @@ mod tests {
             let mut socket = tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
                 .await
                 .unwrap();
-            for status in statuses.into_iter().flat_map(|end| ["working", end]) {
+            for status in statuses.flat_map(|next| ["working", next]) {
                 receive.recv().await.unwrap();
                 let update = json!({"type": "account", "data": {
                     "type": "orderUpdate", "ot": "sweep", "status": status,
@@ -1817,7 +1804,15 @@ mod tests {
         })
         .await
         .unwrap();
-        for status in statuses {
+        let (report, mut errors) = mpsc::unbounded_channel();
+        client
+            .on(Topic::Error, move |event| {
+                if let Event::Error(data) = event {
+                    report.send(data.clone()).unwrap();
+                }
+            })
+            .await;
+        for status in finished {
             for open in [1, 0] {
                 advance.send(()).await.unwrap();
                 let state = time::timeout(Duration::from_secs(2), client.wait_account_changed())
@@ -1827,6 +1822,15 @@ mod tests {
                 assert_eq!(state.open_orders.len(), open, "{status}");
             }
         }
+        for _ in ["working", "notYetKnown"] {
+            advance.send(()).await.unwrap();
+        }
+        let error = time::timeout(Duration::from_secs(2), errors.recv())
+            .await
+            .expect("an unknown status must send an error")
+            .unwrap();
+        assert_eq!(error["status"], "notYetKnown");
+        assert_eq!(client.open_orders(None).await.unwrap().len(), 1);
         client.shutdown().await;
         server.await.unwrap();
     }
