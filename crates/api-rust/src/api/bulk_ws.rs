@@ -235,6 +235,7 @@ impl BulkWsClient {
             tickers: HashMap::new(),
             prices: HashMap::new(),
             account_state: AccountState::default(),
+            missed_order_error: false,
             pending: HashMap::new(),
             subscriptions: Vec::new(),
             connected: Arc::clone(&connected),
@@ -405,6 +406,8 @@ impl BulkWsClient {
     // ─────────────────────────────────────────────────────────────────────
 
     /// Open orders, optionally filtered by symbol.
+    /// Returns an error until a fresh snapshot if an invalid update could not
+    /// be reported through the callback queue.
     ///
     /// # Arguments
     /// - `symbol`: optional symbol to retrieve for
@@ -420,7 +423,7 @@ impl BulkWsClient {
             })
             .await
             .map_err(|_| eyre::eyre!("actor gone"))?;
-        Ok(rx.await?)
+        rx.await?
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -1055,6 +1058,8 @@ struct Actor {
     tickers: HashMap<String, Ticker>,
     prices: HashMap<String, f64>,
     account_state: AccountState,
+    // A saturated callback queue must not silently hide an undecodable update.
+    missed_order_error: bool,
     pending: HashMap<u64, (String, oneshot::Sender<eyre::Result<Vec<Response>>>)>,
 
     // Subscription log (for reconnection replay)
@@ -1146,6 +1151,12 @@ impl Actor {
                         }
 
                         Some(Command::GetOrders { symbol, respond }) => {
+                            if self.missed_order_error {
+                                let _ = respond.send(Err(eyre::eyre!(
+                                    "order update lost; refresh the account snapshot before using open orders"
+                                )));
+                                continue;
+                            }
                             let orders = match symbol {
                                 Some(s) => self.account_state.open_orders
                                     .values()
@@ -1154,7 +1165,7 @@ impl Actor {
                                     .collect(),
                                 None => self.account_state.open_orders.values().cloned().collect(),
                             };
-                            let _ = respond.send(orders);
+                            let _ = respond.send(Ok(orders));
                         }
 
                         Some(Command::Shutdown) | None => {
@@ -1328,6 +1339,7 @@ impl Actor {
                         "account snapshot: invalid openOrders ({e}); retaining previous orders"
                     ),
                     Ok(orders) => {
+                        self.missed_order_error = false;
                         for order in &orders {
                             self.emit(Topic::Order, &Event::Order(order.clone()))
                         }
@@ -1378,8 +1390,15 @@ impl Actor {
                     self.publish_account();
                 } else {
                     error!("Could not parse order event: {:?}", data);
-                    // An unknown status can belong to a live order, so the open list keeps it.
-                    self.emit(Topic::Error, &Event::Error(data.clone()));
+                    // Keep the last known order. If even the warning is lost, fail reads
+                    // until a valid snapshot replaces the entire list.
+                    if self
+                        .event_tx
+                        .try_send((Topic::Error, Event::Error(data.clone())))
+                        .is_err()
+                    {
+                        self.missed_order_error = true;
+                    }
                 }
             }
 
@@ -1475,8 +1494,11 @@ impl Actor {
                     self.emit(Topic::Error, &Event::Error(data.clone()));
                 } else {
                     let responses = Response::parse_responses(data);
+                    if responses.is_err() {
+                        self.emit(Topic::Error, &Event::Error(data.clone()));
+                    }
                     if let Some((_, tx)) = pending {
-                        let _ = tx.send(Ok(responses));
+                        let _ = tx.send(responses);
                     }
                 }
             }

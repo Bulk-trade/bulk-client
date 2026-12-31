@@ -36,7 +36,7 @@ pub(crate) enum Command {
     /// Query open orders (cold path — goes through actor).
     GetOrders {
         symbol: Option<String>,
-        respond: oneshot::Sender<Vec<OrderState>>,
+        respond: oneshot::Sender<eyre::Result<Vec<OrderState>>>,
     },
 
     /// Graceful shutdown.

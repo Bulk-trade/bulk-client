@@ -37,40 +37,42 @@ impl Response {
         matches!(self.status.as_str(), "resting" | "working" | "filled")
     }
 
-    /// Parse the list of statuses from a post response (same logic as Python).
-    pub(crate) fn parse_responses(data: &Value) -> Vec<Self> {
-        // WS: data.data.payload.response.data.statuses
-        // HTTP: data.response.data.statuses
-        let statuses = data["data"]["payload"]["response"]["data"]["statuses"]
-            .as_array()
-            .or_else(|| data["response"]["data"]["statuses"].as_array());
-
-        let Some(arr) = statuses else {
-            return vec![];
+    /// Decode the whole batch. A malformed row must not hide an earlier fill.
+    pub(crate) fn parse_responses(data: &Value) -> eyre::Result<Vec<Self>> {
+        let invalid = || {
+            eyre::eyre!(
+                "cannot read order results; orders may have been executed: check open orders and \
+                 fills before sending them again; response: {data}"
+            )
         };
-
-        arr.iter()
-            .map(|entry| {
-                // Each entry is an externally tagged status such as
-                // {"resting": {...}} or {"proposalFailed": {...}}.
-                let status_key = entry
-                    .as_object()
-                    .and_then(|map| map.keys().next())
-                    .cloned()
-                    .unwrap_or_default();
-                let body = &entry[&status_key];
-                Response {
-                    order_id: body["oid"].as_str().map(Into::into),
-                    status: status_key,
-                    message: body["message"]
-                        .as_str()
-                        .or_else(|| body["error"].as_str())
-                        .or_else(|| body["reason"].as_str())
-                        .map(Into::into),
-                    raw: body.clone(),
-                }
-            })
-            .collect()
+        let payload = if data.get("data").is_some() {
+            &data["data"]["payload"]
+        } else {
+            data
+        };
+        let rows = payload["response"]["data"]["statuses"]
+            .as_array()
+            .ok_or_else(invalid)?;
+        let mut responses = Vec::with_capacity(rows.len());
+        for entry in rows {
+            let (name, body) = entry
+                .as_object()
+                .filter(|map| map.len() == 1)
+                .and_then(|map| map.iter().next())
+                .filter(|(name, body)| !name.is_empty() && body.is_object())
+                .ok_or_else(invalid)?;
+            responses.push(Self {
+                order_id: body["oid"].as_str().map(Into::into),
+                status: name.clone(),
+                message: body["message"]
+                    .as_str()
+                    .or_else(|| body["error"].as_str())
+                    .or_else(|| body["reason"].as_str())
+                    .map(Into::into),
+                raw: body.clone(),
+            });
+        }
+        Ok(responses)
     }
 }
 
