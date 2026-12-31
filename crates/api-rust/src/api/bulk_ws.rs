@@ -110,7 +110,7 @@ pub struct AccountState {
     pub margin: Margin,
     pub positions: HashMap<String, PositionInfo>,
     pub open_orders: HashMap<String, OrderState>,
-    /// A snapshot could not be decoded or an order warning could not be delivered.
+    /// An order update or the snapshot's orders could not be decoded.
     /// Wait for a complete snapshot before relying on these orders.
     #[serde(skip)]
     pub open_orders_stale: bool,
@@ -1395,16 +1395,10 @@ impl Actor {
                     self.publish_account();
                 } else {
                     error!("Could not parse order event: {:?}", data);
-                    // Keep the last known order. If even the warning is lost, fail reads
-                    // until a valid snapshot replaces the entire list.
-                    if self
-                        .event_tx
-                        .try_send((Topic::Error, Event::Error(data.clone())))
-                        .is_err()
-                    {
-                        self.account_state.open_orders_stale = true;
-                        self.publish_account();
-                    }
+                    // Delivery of a callback never establishes that the map is current.
+                    self.account_state.open_orders_stale = true;
+                    self.publish_account();
+                    self.emit(Topic::Error, &Event::Error(data.clone()));
                 }
             }
 

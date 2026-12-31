@@ -22,6 +22,9 @@ impl Response {
         matches!(
             self.status.as_str(),
             "error"
+                | "Error"
+                | "cancelAllRejected"
+                | "cancelOneRejected"
                 | "transactionRejected"
                 | "rejectedRiskLimit"
                 | "rejectedInvalid"
