@@ -110,6 +110,10 @@ pub struct AccountState {
     pub margin: Margin,
     pub positions: HashMap<String, PositionInfo>,
     pub open_orders: HashMap<String, OrderState>,
+    /// A snapshot could not be decoded or an order warning could not be delivered.
+    /// Wait for a complete snapshot before relying on these orders.
+    #[serde(skip)]
+    pub open_orders_stale: bool,
     pub leverage_settings: HashMap<String, LeverageSetting>,
     pub commission_approvals: Vec<CommissionApproval>,
 }
