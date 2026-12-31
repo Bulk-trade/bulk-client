@@ -2083,7 +2083,13 @@ mod tests {
             .send(Message::Text(snapshot.to_string().into()))
             .await
             .unwrap();
-        assert!(!client.wait_account_changed().await.unwrap().open_orders_stale);
+        assert!(
+            !client
+                .wait_account_changed()
+                .await
+                .unwrap()
+                .open_orders_stale
+        );
         assert!(client.open_orders(None).await.unwrap().is_empty());
         let mut bad = snapshot;
         bad["data"]["openOrders"] = json!([{"status": "notYetKnown"}]);
@@ -2091,7 +2097,13 @@ mod tests {
             .send(Message::Text(bad.to_string().into()))
             .await
             .unwrap();
-        assert!(client.wait_account_changed().await.unwrap().open_orders_stale);
+        assert!(
+            client
+                .wait_account_changed()
+                .await
+                .unwrap()
+                .open_orders_stale
+        );
         assert!(client.open_orders(None).await.is_err());
         client.shutdown().await;
     }
