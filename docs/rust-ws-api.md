@@ -149,7 +149,7 @@ client.cancel_order("BTC-USD", &order_id, None, None).await?;
 
 ### Multi-action transactions (batching)
 
-`place_tx(actions, account, nonce)` lets you bundle multiple `Action` values into
+`place_orders(actions, account, nonce)` lets you bundle multiple `Action` values into
 a single signed transaction. The exchange processes them atomically in order, and
 you receive one `Response` per execution event. An action can produce several
 events. A single rejection can cover the whole transaction.
@@ -182,7 +182,7 @@ let actions: Vec<Action> = [94_000.0, 93_000.0, 92_000.0]
     })
     .collect();
 
-let responses = client.place_tx(actions, None, None).await?;
+let responses = client.place_orders(actions, None, None).await?;
 for resp in &responses {
     println!("order_id={:?} status={}", resp.order_id, resp.status);
 }
@@ -211,7 +211,7 @@ let new_order = Action::LimitOrder(LimitOrder {
 });
 
 // Both actions land in the same signed transaction.
-let responses = client.place_tx(vec![cancel, new_order], None, None).await?;
+let responses = client.place_orders(vec![cancel, new_order], None, None).await?;
 ```
 
 ### Optional `account` and `nonce` parameters
@@ -392,8 +392,8 @@ Register a callback for any `Topic`. A separate task dispatches callbacks in
 sequence. Slow callbacks can fill the event queue and cause missed notifications.
 
 An unknown order update leaves the last known order in place and emits an error.
-If the client cannot queue that warning or read a snapshot's orders,
-`open_orders()` returns an error. Account updates carry `open_orders_stale`
+After an unreadable order update or order list, `open_orders()` returns an error
+even if no callback is registered. Account updates carry `open_orders_stale`
 until a valid snapshot arrives. Check this flag before using the order map.
 
 ```rust
