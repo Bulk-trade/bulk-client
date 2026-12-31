@@ -636,7 +636,7 @@ class OrderResponse:
     def is_error(self) -> bool:
         """determine whether is an error"""
         match self.status:
-            case OrderStatus.ERROR:
+            case OrderStatus.ERROR | OrderStatus.CANCEL_REJECT:
                 return True
             case OrderStatus.REJECTED_RISKLIMIT:
                 return True
@@ -662,6 +662,8 @@ class OrderResponse:
         if not isinstance(rows, list):
             raise ValueError(f"Expected a list of order results in {data!r}")
 
+        if not rows:
+            raise ValueError(f"Empty order results. Orders may have been executed. Check fills and open orders. Reply: {data!r}")
         responses = []
         for response in rows:
             if not isinstance(response, dict) or len(response) != 1:
@@ -684,7 +686,7 @@ class OrderResponse:
                     responses.append(cls(
                         order_id=oid,
                         status=status,
-                        message=None,
+                        message=body.get("message") or body.get("reason") or body.get("error"),
                         meta=body
                     ))
         return responses

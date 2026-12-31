@@ -35,10 +35,13 @@ class OrderState:
     @classmethod
     def from_api(cls, data: Dict) -> 'OrderState':
         signed_sz = data.get('sz', data.get('size', 0.0))
+        oid = data.get('oid', data.get('orderId'))
+        if not isinstance(oid, str) or not oid.strip():
+            raise ValueError("Missing order ID")
         return cls(
             timestamp=data.get('ts', data.get('timestamp')),
             symbol=data.get('sym', data.get('symbol')),
-            order_id=data.get('oid', data.get('orderId')),
+            order_id=oid,
             status=OrderStatus.from_string(data.get('status')),
             side=Side.BUY if signed_sz >= 0 else Side.SELL,        # derived from sign of 'sz'
             price=data.get('px', data.get('price')),

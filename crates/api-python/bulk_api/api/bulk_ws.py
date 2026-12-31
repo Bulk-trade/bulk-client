@@ -9,6 +9,7 @@ import logging
 import time
 from argparse import Action
 from collections import deque
+from dataclasses import replace
 from typing import Dict, List, Optional, Callable, Any, Set, Union
 from enum import Enum
 
@@ -129,7 +130,7 @@ class BulkWebSocketClient:
         self._error_task: Optional[asyncio.Task] = None
         self._queued_errors = deque(maxlen=32)
         self._order_task: Optional[asyncio.Task] = None
-        self._queued_orders = asyncio.Queue(maxsize=32)
+        self._queued_orders = deque(maxlen=32)
 
         # Install handlers
         for etype, handler in handlers.items() if handlers is not None else {}:
@@ -207,8 +208,7 @@ class BulkWebSocketClient:
             if task and task is not asyncio.current_task():
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
-        while not self._queued_orders.empty():
-            self._queued_orders.get_nowait()
+        self._queued_orders.clear()
 
         if self.ws:
             await self.ws.close()
@@ -928,7 +928,17 @@ class BulkWebSocketClient:
         """
         # A failed replacement must not make an older map look current.
         self.open_orders_stale = True
-        snapshot = AccountSnapshot.from_api(data)
+        try:
+            if not isinstance(data.get("openOrders"), list):
+                raise ValueError("Expected an openOrders array")
+            snapshot = AccountSnapshot.from_api(data)
+            if len({order.order_id for order in snapshot.open_orders}) != len(snapshot.open_orders):
+                raise ValueError("Duplicate order in account snapshot")
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            # Keep the entire last good snapshot to avoid mixing account versions.
+            self.logger.error("Cannot read account snapshot: %s", error)
+            await self._emit_event(Topic.ERROR, data)
+            return
 
         # Store state
         self.account_snapshot = snapshot
@@ -962,7 +972,7 @@ class BulkWebSocketClient:
         self.open_orders.clear()
         for order in snapshot.open_orders:
             self.open_orders[order.order_id] = order
-        self.open_orders_stale = "openOrders" not in data
+        self.open_orders_stale = False
 
         self.leverage_settings.clear()
         for lev in snapshot.leverage_settings:
@@ -1097,10 +1107,11 @@ class BulkWebSocketClient:
         try:
             status = response_data["payload"]["status"]
             if status == "ok":
+                # A fire-and-forget oracle post may acknowledge without order events.
+                if future is None and response_data["payload"]["response"]["data"]["statuses"] == []:
+                    return
                 results = OrderResponse.from_api(data)
                 if future and not future.done():
-                    if not results:
-                        raise ValueError("Empty action response")
                     future.set_result(results)
                 elif any(result.is_error() for result in results):
                     # An oracle post has no waiting caller. Keep the ID with its refusal.
@@ -1145,8 +1156,8 @@ class BulkWebSocketClient:
             await self._call_handlers(Topic.ERROR, self._queued_errors.popleft())
 
     async def _drain_orders(self):
-        while not self._queued_orders.empty():
-            await self._call_handlers(Topic.ORDER, self._queued_orders.get_nowait())
+        while self._queued_orders:
+            await self._call_handlers(Topic.ORDER, self._queued_orders.popleft())
 
     async def _emit_event(self, event_type: Topic, event_data: Any):
         """Keep the reader free when order or error handlers await a post reply."""
@@ -1155,9 +1166,18 @@ class BulkWebSocketClient:
         ):
             await self._call_handlers(event_type, event_data)
         elif event_type == Topic.ORDER:
-            # Preserve order updates. If the consumer stalls, apply backpressure
-            # instead of letting an error burst evict order notifications.
-            await self._queued_orders.put(event_data)
+            # The cache already contains this update. Waiting here can deadlock
+            # a callback that needs the reader to process its own post reply.
+            if len(self._queued_orders) == self._queued_orders.maxlen:
+                self.open_orders_stale = True
+                self.logger.error("Missed order callback for %s. Refresh orders and fills.", event_data.order_id)
+                await self._emit_event(Topic.ERROR, {
+                    "type": "orderCallbackOverflow", "oid": event_data.order_id,
+                    "status": event_data.status.name,
+                })
+                return
+            # A later fill can mutate the cached state before the callback runs.
+            self._queued_orders.append(replace(event_data))
             if self._order_task is None or self._order_task.done():
                 self._order_task = asyncio.create_task(self._drain_orders())
         else:
@@ -1201,13 +1221,13 @@ class BulkWebSocketClient:
         # One action may produce several events. A position in the reply is
         # not an index into the submitted actions.
         oids = {x.order_id() for x in actions}
-        if None in oids:
-            return
         for i, response in enumerate(responses):
             oid = response.order_id
 
-            # A refusal can come without an order id.
-            if oid is None and (response.is_error() or response.status == OrderStatus.CANCEL_REJECT):
+            # ID-less actions may also cancel orders from earlier transactions.
+            if None in oids and not response.status.is_placed():
+                continue
+            if oid is None and response.is_error():
                 continue
             if not oid or oid not in oids:
                 raise RuntimeError(f"Response {i}, non-matching {oid}, response: {response}")

@@ -384,8 +384,11 @@ await client.subscribe_account(signer.public_key)
 
 Register a callback for any `Topic`. Both plain functions and `async def`
 coroutines are accepted. Async order and error handlers run in separate tasks.
-Each topic preserves its own callback order. Keep handlers short. A full order
-queue slows the reader, and a full error queue drops the oldest notification.
+Each topic preserves its own callback order. Keep handlers short. When the order
+queue fills, the client still applies the update and processes post replies.
+It skips the excess callback, sets `open_orders_stale`, logs a warning and emits
+`orderCallbackOverflow` on `Topic.ERROR`. Reconcile orders and fills after that
+warning. A full error queue drops its oldest notification and logs a warning.
 
 Check `client.open_orders_stale` before using the order map. After an unreadable
 update, it stays true until a fresh account snapshot replaces the orders.
