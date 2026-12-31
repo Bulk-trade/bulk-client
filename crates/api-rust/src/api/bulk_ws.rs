@@ -182,6 +182,10 @@ impl BulkWsClient {
     /// # Arguments
     /// - `config`: web socket config
     pub async fn connect(config: WSConfig) -> eyre::Result<Self> {
+        Self::connect_with_event_capacity(config, 32768).await
+    }
+
+    async fn connect_with_event_capacity(config: WSConfig, capacity: usize) -> eyre::Result<Self> {
         if config.signer.is_some() && config.signature_domain.is_none() {
             bail!("signature domain is required when a WebSocket signer is configured");
         }
@@ -205,7 +209,7 @@ impl BulkWsClient {
         // Shared handler map between the dispatch task and BulkWsClient (for on() registration)
         let handlers: Arc<Mutex<HashMap<Topic, Vec<EventHandler>>>> = Arc::default();
         let handlers_task = Arc::clone(&handlers);
-        let (event_tx, mut event_rx) = mpsc::channel::<(Topic, Event)>(32768);
+        let (event_tx, mut event_rx) = mpsc::channel::<(Topic, Event)>(capacity);
 
         tokio::spawn(async move {
             while let Some((topic, event)) = event_rx.recv().await {
