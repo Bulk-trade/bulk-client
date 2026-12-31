@@ -293,3 +293,102 @@ class OrderReplyHandling(unittest.IsolatedAsyncioTestCase):
             resume.set()
             self.assertEqual(await asyncio.wait_for(updates.get(), 1), ("two", 2.0, 0.0))
             self.assertEqual(client.open_orders["two"].size, 1.0)
+
+    async def test_reconnect_retires_old_callbacks_before_the_new_snapshot(self):
+        sockets = asyncio.Queue()
+        events = asyncio.Queue()
+        release = asyncio.Event()
+        snapshots = asyncio.Queue()
+
+        async def accept(socket):
+            await sockets.put(socket)
+            await socket.wait_closed()
+
+        async def hold(state):
+            await events.put(state.order_id)
+            await release.wait()
+
+        async def send(socket, **row):
+            await socket.send(json.dumps({"type": "account", "data": row}))
+
+        async with serve(accept, "127.0.0.1", 0) as server:
+            client = BulkWebSocketClient(url=f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}",
+                                         symbols=[], handlers={Topic.ORDER: hold, Topic.ACCOUNT: snapshots.put_nowait})
+            self.assertTrue(await client.connect())
+            try:
+                first = await asyncio.wait_for(sockets.get(), 2)
+                await send(first, type="accountSnapshot", openOrders=[])
+                await asyncio.wait_for(snapshots.get(), 1)
+                row = {"type": "orderUpdate", "status": "working", "sz": 2.0, "sym": "BTC-USD"}
+                await send(first, oid="initial", **row)
+                self.assertEqual(await asyncio.wait_for(events.get(), 1), "initial")
+                await send(first, oid="old", **row)
+                client.reconnect_delay = 0.01
+                await first.close(code=1011)
+                second = await asyncio.wait_for(sockets.get(), 3)
+                self.assertTrue(client.open_orders_stale)
+                await send(second, type="accountSnapshot", openOrders=[])
+                await asyncio.wait_for(snapshots.get(), 1)
+                self.assertFalse(client.open_orders_stale)
+                self.assertFalse(client.open_orders)
+                release.set()
+                await send(second, oid="fresh", **row)
+                self.assertEqual(await asyncio.wait_for(events.get(), 1), "fresh")
+            finally:
+                release.set()
+                await client.disconnect()
+
+    async def test_removing_async_listener_keeps_queued_order_sequence(self):
+        events = []
+        release = asyncio.Event()
+
+        async def hold(_):
+            await release.wait()
+
+        client = BulkWebSocketClient(handlers={Topic.ORDER: lambda state: events.append(state.status)})
+        client.on(Topic.ORDER, hold)
+        row = {"sym": "BTC-USD", "sz": 2.0, "oid": "one"}
+        await client._handle_order_update({**row, "status": "resting"})
+        await asyncio.sleep(0)
+        await client._handle_order_update({**row, "status": "working"})
+        client.off(Topic.ORDER, hold)
+        await client._handle_order_update({**row, "status": "cancelled"})
+        release.set()
+        await asyncio.wait_for(client._order_task, 1)
+        self.assertEqual(events, [OrderStatus.RESTING, OrderStatus.WORKING, OrderStatus.CANCELLED])
+
+    async def test_cancelled_callback_await_does_not_stop_delivery(self):
+        blocked = asyncio.get_running_loop().create_future()
+        events = asyncio.Queue()
+
+        async def hold(state):
+            await events.put(state.order_id)
+            if state.order_id == "0":
+                await blocked
+
+        client = BulkWebSocketClient(handlers={Topic.ORDER: hold})
+        row = {"sym": "BTC-USD", "sz": 2.0, "status": "working"}
+        await client._handle_order_update({**row, "oid": "0"})
+        self.assertEqual(await asyncio.wait_for(events.get(), 1), "0")
+        for i in range(1, 33):
+            await client._handle_order_update({**row, "oid": str(i)})
+        blocked.cancel()
+        for i in range(1, 33):
+            self.assertEqual(await asyncio.wait_for(events.get(), 1), str(i))
+
+    def test_fill_with_no_budget_cancellation_id_fails_the_batch(self):
+        for oid in (None, " ", 3):
+            reply = payload([FILL, {"cancelledInsufficientBudget": {"oid": oid, "filled_size": 0.5}}])
+            with self.assertRaisesRegex(ValueError, "order-one"):
+                OrderResponse.from_api(reply)
+
+    async def test_sell_order_survives_a_replacement_with_missing_size(self):
+        errors = []
+        client = BulkWebSocketClient(handlers={Topic.ERROR: errors.append})
+        row = {"oid": "one", "sym": "BTC-USD", "status": "working"}
+        await client._handle_account_snapshot({"openOrders": [{**row, "sz": -2.0}]})
+        await client._handle_account_snapshot({"openOrders": [row]})
+        self.assertTrue(client.open_orders_stale)
+        self.assertEqual(client.open_orders["one"].side, Side.SELL)
+        self.assertEqual(client.open_orders["one"].size, 2.0)
+        self.assertEqual(len(errors), 1)

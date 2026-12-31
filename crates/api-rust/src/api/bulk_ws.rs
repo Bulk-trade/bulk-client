@@ -1951,6 +1951,8 @@ mod tests {
             json!({"statuses": "not a list"}),
             json!({"statuses": []}),
             json!({"statuses": [{"resting": {}}]}),
+            json!({"statuses": [{"filled": {"oid": "one"}},
+                {"cancelledInsufficientBudget": {"filled_size": 0.4}}]}),
             json!({"statuses": [{"filled": {"oid": ""}}]}),
             json!({"statuses": [{"filled": {"oid": "filled-order"}}, null]}),
             json!({"statuses": [{}]}),
@@ -2012,6 +2014,40 @@ mod tests {
             let response = response.unwrap();
             assert!(response.is_error());
             assert_eq!(response.message.as_deref(), Some("denied"));
+        }
+        client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn ambiguous_snapshot_orders_cannot_restore_validity() {
+        let (mut client, mut socket) = local_pair(8).await;
+        let order = json!({
+            "status": "working", "ot": "limit", "tif": "gtc", "sym": "BTC-USD",
+            "oid": "one", "px": 100.0, "origSz": 2.0, "sz": 2.0, "fillSz": 0.0,
+            "vwap": 0.0, "r": false, "mk": true, "ts": 7
+        });
+        let mut blank = order.clone();
+        blank["oid"] = json!(" ");
+        for (orders, stale) in [
+            (json!([order]), false),
+            (json!([order, order]), true),
+            (json!([blank]), true),
+            (json!([order]), false),
+        ] {
+            let frame = json!({"type": "account", "data": {
+                "type": "accountSnapshot", "openOrders": orders
+            }});
+            socket
+                .send(Message::Text(frame.to_string().into()))
+                .await
+                .unwrap();
+            let state = time::timeout(Duration::from_secs(2), client.wait_account_changed())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(state.open_orders.contains_key("one"));
+            assert_eq!(state.open_orders_stale, stale);
+            assert_eq!(client.open_orders(None).await.is_err(), stale);
         }
         client.shutdown().await;
     }
