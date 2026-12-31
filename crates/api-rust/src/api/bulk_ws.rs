@@ -1949,6 +1949,9 @@ mod tests {
         for data in [
             json!({}),
             json!({"statuses": "not a list"}),
+            json!({"statuses": []}),
+            json!({"statuses": [{"resting": {}}]}),
+            json!({"statuses": [{"filled": {"oid": ""}}]}),
             json!({"statuses": [{"filled": {"oid": "filled-order"}}, null]}),
             json!({"statuses": [{}]}),
             json!({"statuses": [{"filled": {}, "resting": {}}]}),
@@ -1983,9 +1986,34 @@ mod tests {
         client.shutdown().await;
     }
 
+    #[tokio::test]
+    async fn cancel_all_reports_a_transaction_refusal() {
+        let (client, mut socket) = local_pair(8).await;
+        let cancel = client.cancel_all(vec!["BTC-USD".into()], None, None);
+        let respond = async {
+            let frame = socket.next().await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+            let reply = json!({"type": "post", "id": request["id"], "data": {
+                "type": "action", "payload": {"status": "ok", "response": {
+                    "type": "order", "data": {"statuses": [{"transactionRejected": {"reason": "expired"}}]}
+                }}
+            }});
+            socket
+                .send(Message::Text(reply.to_string().into()))
+                .await
+                .unwrap();
+        };
+        let (result, ()) = tokio::join!(cancel, respond);
+        let response = result.unwrap();
+        assert_eq!(response.message.as_deref(), Some("expired"));
+        assert!(response.is_error());
+        client.shutdown().await;
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
     async fn missed_order_error_invalidates_reads_until_a_snapshot() {
-        let (mut client, mut socket) = local_pair(1).await;
+        // Leave room for the connection event during startup.
+        let (mut client, mut socket) = local_pair(2).await;
         let (entered, mut started) = mpsc::unbounded_channel();
         let (release, wait) = std::sync::mpsc::channel::<()>();
         let wait = Mutex::new(wait);
@@ -2017,12 +2045,18 @@ mod tests {
             .unwrap();
         drop(started);
         client.wait_account_changed().await.unwrap();
-        // One blocked callback and one queued order leave no room for the error.
-        socket.send(update("working")).await.unwrap();
-        client.wait_account_changed().await.unwrap();
+        // With the first callback blocked, two queued orders fill both slots.
+        for _ in 0..2 {
+            socket.send(update("working")).await.unwrap();
+            client.wait_account_changed().await.unwrap();
+        }
         socket.send(update("notYetKnown")).await.unwrap();
-        socket.send(update("working")).await.unwrap();
-        client.wait_account_changed().await.unwrap();
+        let stale = time::timeout(Duration::from_secs(2), client.wait_account_changed())
+            .await
+            .expect("lost warnings must invalidate the watch immediately")
+            .unwrap();
+        assert!(stale.open_orders_stale);
+        assert!(stale.open_orders.contains_key("one"));
         let result = time::timeout(Duration::from_secs(2), client.open_orders(None))
             .await
             .unwrap();
@@ -2035,12 +2069,30 @@ mod tests {
                 "marginUsed": 0.0, "notional": 0.0, "realizedPnl": 0.0,
                 "unrealizedPnl": 0.0, "fees": 0.0, "funding": 0.0}
         }});
+        let mut margin = snapshot["data"]["margin"].clone();
+        margin["type"] = json!("marginUpdate");
+        let margin = json!({"type": "account", "data": margin});
+        let (state, sent) = tokio::join!(
+            biased;
+            client.wait_next_account_update(),
+            socket.send(Message::Text(margin.to_string().into()))
+        );
+        sent.unwrap();
+        assert!(state.unwrap().open_orders_stale);
         socket
             .send(Message::Text(snapshot.to_string().into()))
             .await
             .unwrap();
-        client.wait_account_changed().await.unwrap();
+        assert!(!client.wait_account_changed().await.unwrap().open_orders_stale);
         assert!(client.open_orders(None).await.unwrap().is_empty());
+        let mut bad = snapshot;
+        bad["data"]["openOrders"] = json!([{"status": "notYetKnown"}]);
+        socket
+            .send(Message::Text(bad.to_string().into()))
+            .await
+            .unwrap();
+        assert!(client.wait_account_changed().await.unwrap().open_orders_stale);
+        assert!(client.open_orders(None).await.is_err());
         client.shutdown().await;
     }
 }

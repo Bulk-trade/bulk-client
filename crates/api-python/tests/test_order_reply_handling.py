@@ -26,7 +26,7 @@ REFUSAL = {"transactionRejected": {"reason": "expired"}}
 
 
 @asynccontextmanager
-async def connected(errors):
+async def connected(errors, topic=Topic.ERROR):
     """Use a real WebSocket and allow the test to order the exchange's replies."""
     async def accept(socket):
         ready.set_result(socket)
@@ -36,7 +36,7 @@ async def connected(errors):
     async with serve(accept, "127.0.0.1", 0) as server:
         client = BulkWebSocketClient(
             url=f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}",
-            symbols=[], handlers={Topic.ERROR: errors},
+            symbols=[], handlers={topic: errors},
             signer=TransactionSigner(base58.b58encode(bytes([7] * 32)).decode()),
             signature_domain=SignatureDomain.DEVNET)
         if not await client.connect():
@@ -85,7 +85,8 @@ class OrderReplyHandling(unittest.IsolatedAsyncioTestCase):
         async with connected(errors.append) as (client, socket):
             malformed = [None, {"payload": None}, {"payload": {"status": "ok", "response": []}},
                          {"payload": {"status": "ok", "response": {"data": {}}}},
-                         {"payload": payload({})}, action(FILL, None), action({}),
+                         {"payload": payload({})}, action(FILL, None), action({}), action(),
+                         action({"resting": {}}), action({"placed": {"oid": ""}}),
                          action({"filled": {}, "resting": {}})]
             for data in malformed:
                 with self.subTest(data=data):
@@ -98,16 +99,22 @@ class OrderReplyHandling(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(client.pending_requests)
 
     async def test_error_handler_can_cancel_on_the_same_socket(self):
+        await self.cancel_from_callback(Topic.ERROR, "notYetKnown")
+
+    async def test_order_handler_can_cancel_on_the_same_socket(self):
+        await self.cancel_from_callback(Topic.ORDER, "expired")
+
+    async def cancel_from_callback(self, topic, status):
         result = asyncio.get_running_loop().create_future()
 
         async def cancel(_):
             result.set_result(await client.cancel_all(["BTC-USD"], timeout=2))
 
-        async with connected(cancel) as (client, socket):
+        async with connected(cancel, topic) as (client, socket):
             task = asyncio.create_task(client.place_orders([order()], timeout=1))
             first = await next_post(socket)
             await socket.send(json.dumps({"type": "account", "data": {
-                "type": "orderUpdate", "status": "notYetKnown", "oid": "one",
+                "type": "orderUpdate", "status": status, "oid": "one",
                 "sym": "BTC-USD", "ot": "limit", "tif": "gtc", "ts": 7,
                 "px": 100.0, "sz": 1.0, "origSz": 1.0, "fillSz": 0.0, "vwap": 0.0,
                 "mk": True, "r": False}}))
@@ -118,7 +125,8 @@ class OrderReplyHandling(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await asyncio.wait_for(result, 2)).status, OrderStatus.CANCELLED)
 
     async def test_oracle_refusal_does_not_consume_order_result(self):
-        async with connected(lambda _: None) as (client, socket):
+        errors = []
+        async with connected(errors.append) as (client, socket):
             task = asyncio.create_task(client.place_orders([order()], timeout=2))
             first = await next_post(socket)
             await client.update_oracle([OraclePrice(123, "BTC-USD", 100.0)], nonce=123)
@@ -127,6 +135,32 @@ class OrderReplyHandling(unittest.IsolatedAsyncioTestCase):
             await answer(socket, first, action(FILL))
             self.assertEqual((await task)[0].status, OrderStatus.FILLED)
             self.assertNotEqual(first, second)
+            self.assertEqual(errors, [{"type": "post", "id": second, "data": action(REFUSAL)}])
+
+    async def test_unknown_order_stays_flagged_until_a_valid_snapshot(self):
+        started = asyncio.Event()
+        waiting = asyncio.Event()
+
+        async def hold(_):
+            started.set()
+            await waiting.wait()
+
+        async with connected(hold) as (client, socket):
+            update = {"type": "orderUpdate", "status": "notYetKnown", "oid": "one",
+                      "sym": "BTC-USD", "ot": "limit", "tif": "gtc", "ts": 7,
+                      "px": 100.0, "sz": 1.0, "origSz": 1.0, "fillSz": 0.0, "vwap": 0.0,
+                      "mk": True, "r": False}
+            await client._handle_order_update({**update, "status": "working"})
+            await client._handle_order_update(update)
+            await asyncio.wait_for(started.wait(), 1)
+            for i in range(34):
+                await client._handle_order_update({**update, "oid": str(i)})
+            self.assertIn("one", client.get_order_map())
+            self.assertTrue(getattr(client, "open_orders_stale", False))
+            await client._handle_account_snapshot({"positions": [], "openOrders": [], "leverageSettings": []})
+            self.assertFalse(client.open_orders_stale)
+            self.assertFalse(client.get_orders())
+            waiting.set()
 
     async def test_debug_does_not_excuse_missing_ids_on_success(self):
         async with connected(lambda _: None) as (client, socket):
