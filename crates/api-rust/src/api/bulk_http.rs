@@ -563,7 +563,10 @@ impl BulkHttpClient {
         };
 
         let results = self.place_tx(vec![order.into()], None, None).await?;
-        Ok(results[0].clone())
+        results
+            .into_iter()
+            .next()
+            .ok_or_else(|| eyre::eyre!("empty response"))
     }
 
     /// Places a single market order with a fair-price slippage bound.
@@ -620,7 +623,10 @@ impl BulkHttpClient {
         };
 
         let results = self.place_tx(vec![order.into()], None, None).await?;
-        Ok(results[0].clone())
+        results
+            .into_iter()
+            .next()
+            .ok_or_else(|| eyre::eyre!("empty response"))
     }
 
     /// Submit a sweep parent; omitted slippage uses the security setting.
@@ -688,7 +694,10 @@ impl BulkHttpClient {
         };
 
         let results = self.place_tx(vec![cancel.into()], None, None).await?;
-        Ok(results[0].clone())
+        results
+            .into_iter()
+            .next()
+            .ok_or_else(|| eyre::eyre!("empty response"))
     }
 
     /// Cancel all orders, optionally filtered by symbols.
@@ -722,7 +731,10 @@ impl BulkHttpClient {
         };
 
         let results = self.place_tx(vec![cancel.into()], None, None).await?;
-        Ok(results[0].clone())
+        results
+            .into_iter()
+            .next()
+            .ok_or_else(|| eyre::eyre!("empty response"))
     }
 
     // =====================================================================
@@ -763,7 +775,10 @@ impl BulkHttpClient {
         };
 
         let results = self.place_tx(vec![settings.into()], None, None).await?;
-        Ok(results[0].clone())
+        results
+            .into_iter()
+            .next()
+            .ok_or_else(|| eyre::eyre!("empty response"))
     }
 
     /// Create or delete an agent wallet authorization.
@@ -805,7 +820,10 @@ impl BulkHttpClient {
         let results = self
             .place_tx(vec![Action::AgentWalletCreation(settings)], None, None)
             .await?;
-        Ok(results[0].clone())
+        results
+            .into_iter()
+            .next()
+            .ok_or_else(|| eyre::eyre!("empty response"))
     }
 
     /// Approve a builder-code recipient for routed orders.
@@ -843,7 +861,10 @@ impl BulkHttpClient {
         };
 
         let results = self.place_tx(vec![action.into()], None, None).await?;
-        Ok(results[0].clone())
+        results
+            .into_iter()
+            .next()
+            .ok_or_else(|| eyre::eyre!("empty response"))
     }
 
     /// Revoke a builder-code recipient approval.
@@ -877,7 +898,10 @@ impl BulkHttpClient {
         };
 
         let results = self.place_tx(vec![action.into()], None, None).await?;
-        Ok(results[0].clone())
+        results
+            .into_iter()
+            .next()
+            .ok_or_else(|| eyre::eyre!("empty response"))
     }
 
     // =====================================================================
@@ -925,7 +949,10 @@ impl BulkHttpClient {
         let results = self
             .place_tx(vec![Action::WhitelistFaucet(settings)], None, None)
             .await?;
-        Ok(results[0].clone())
+        results
+            .into_iter()
+            .next()
+            .ok_or_else(|| eyre::eyre!("empty response"))
     }
 
     /// Request testnet faucet funds.
@@ -967,7 +994,10 @@ impl BulkHttpClient {
         };
 
         let results = self.place_tx(vec![Action::Faucet(req)], None, None).await?;
-        Ok(results[0].clone())
+        results
+            .into_iter()
+            .next()
+            .ok_or_else(|| eyre::eyre!("empty response"))
     }
 
     // ───── Internal Request Helpers ─────────────────────────────────────────────────────────

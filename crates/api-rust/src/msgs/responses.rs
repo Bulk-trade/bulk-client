@@ -22,6 +22,7 @@ impl Response {
         matches!(
             self.status.as_str(),
             "error"
+                | "transactionRejected"
                 | "rejectedRiskLimit"
                 | "rejectedInvalid"
                 | "rejectedDuplicate"
@@ -52,6 +53,7 @@ impl Response {
         };
         let rows = payload["response"]["data"]["statuses"]
             .as_array()
+            .filter(|rows| !rows.is_empty())
             .ok_or_else(invalid)?;
         let mut responses = Vec::with_capacity(rows.len());
         for entry in rows {
@@ -61,8 +63,17 @@ impl Response {
                 .and_then(|map| map.iter().next())
                 .filter(|(name, body)| !name.is_empty() && body.is_object())
                 .ok_or_else(invalid)?;
+            let oid = body["oid"].as_str().filter(|id| !id.trim().is_empty());
+            if oid.is_none()
+                && matches!(
+                    name.as_str(),
+                    "resting" | "placed" | "working" | "filled" | "partiallyFilled" | "modified"
+                )
+            {
+                return Err(invalid());
+            }
             responses.push(Self {
-                order_id: body["oid"].as_str().map(Into::into),
+                order_id: oid.map(Into::into),
                 status: name.clone(),
                 message: body["message"]
                     .as_str()
