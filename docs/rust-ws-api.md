@@ -151,7 +151,9 @@ client.cancel_order("BTC-USD", &order_id, None, None).await?;
 
 `place_tx(actions, account, nonce)` lets you bundle multiple `Action` values into
 a single signed transaction. The exchange processes them atomically in order, and
-you receive one `Response` per action back.
+you receive one `Response` per execution event. An action can produce several
+events. A single rejection can cover the whole transaction.
+Use order IDs to match results to orders when available.
 
 This is particularly useful for:
 
@@ -386,8 +388,13 @@ client.subscribe_candles("BTC-USD", "5min").await?;
 
 ### Event callbacks with `on()`
 
-Register a callback for any `Topic`. The closure runs synchronously inside the
-actor loop — keep it fast (< 1 ms), or spawn a new task for heavier work.
+Register a callback for any `Topic`. A separate task dispatches callbacks in
+sequence. Slow callbacks can fill the event queue and cause missed notifications.
+
+An unknown order update leaves the last known order in place and emits an error.
+If the client cannot queue that warning or read a snapshot's orders,
+`open_orders()` returns an error. Account updates carry `open_orders_stale`
+until a valid snapshot arrives. Check this flag before using the order map.
 
 ```rust
 use bulk_sdk::{Topic, Event};

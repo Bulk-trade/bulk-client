@@ -163,7 +163,7 @@ re-subscription is required.
 
 Every trading operation is expressed as a list of **action** objects passed to
 `place_orders()`. The client assembles them into a single signed transaction,
-sends it over the WebSocket, and awaits one `OrderResponse` per action.
+sends it over the WebSocket, and returns a list of `OrderResponse` objects.
 
 ### Action types
 
@@ -191,7 +191,9 @@ resp = await client.place_limit_order("BTC-USD", Side.BUY, 95_000.0, 0.1)
 
 `place_orders(actions)` lets you bundle multiple actions into a single signed
 transaction. Actions are processed atomically by the exchange in the order
-given, and you receive one `OrderResponse` per action back.
+given. Each execution event produces an `OrderResponse`. An action can produce
+several events. A single rejection can cover the whole transaction.
+Use order IDs to match results to orders when available.
 
 This is useful for:
 
@@ -381,7 +383,13 @@ await client.subscribe_account(signer.public_key)
 ### Event callbacks with `on()` and `off()`
 
 Register a callback for any `Topic`. Both plain functions and `async def`
-coroutines are accepted — the client detects which and awaits accordingly.
+coroutines are accepted. Async order and error handlers run in separate tasks.
+Each topic preserves its own callback order. Keep handlers short. A full order
+queue slows the reader, and a full error queue drops the oldest notification.
+
+Check `client.open_orders_stale` before using the order map. After an unreadable
+update, it stays true until a fresh account snapshot replaces the orders.
+If a post reply is unreadable, check your fills and open orders before retrying.
 
 ```python
 from bulk_api.common import Topic

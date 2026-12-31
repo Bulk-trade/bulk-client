@@ -409,7 +409,8 @@ client.whitelist_faucet("TARGET_PUBKEY_BASE58", whitelist=False)
 ## 7. The `OrderResponse` Type
 
 Parse raw exchange responses from `place_orders` using `OrderResponse.from_api()`,
-which returns a list — one entry per action submitted.
+which returns one entry per execution event. An action can produce several
+events. A single rejection can cover the whole transaction.
 
 ```python
 from bulk_api.messages import OrderResponse
