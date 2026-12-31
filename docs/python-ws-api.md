@@ -477,12 +477,12 @@ async def main():
     client.on(Topic.TICKER, on_ticker)
     client.on(Topic.FILL, on_fill)
 
-    # Submit one bid outside the reader so the client can receive its reply.
+    # Submit one IOC bid outside the reader. Any unfilled remainder expires.
     try:
         mark = await quotes.get()
         resp = await client.place_limit_order(
             "BTC-USD", Side.BUY, mark * 0.999, 0.01,
-            time_in_force=TimeInForce.ALO,
+            time_in_force=TimeInForce.IOC,
         )
         print(resp.status, resp.order_id)
     finally:

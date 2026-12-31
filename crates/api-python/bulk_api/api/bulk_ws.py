@@ -131,6 +131,8 @@ class BulkWebSocketClient:
         self._queued_errors = deque(maxlen=32)
         self._order_task: Optional[asyncio.Task] = None
         self._queued_orders = deque(maxlen=32)
+        # One active async callback per worker. A callback can disconnect itself.
+        self._active_callbacks = {}
 
         # Install handlers
         for etype, handler in handlers.items() if handlers is not None else {}:
@@ -664,7 +666,7 @@ class BulkWebSocketClient:
         self._queued_orders.clear()
         self._queued_errors.clear()
         for task in tasks:
-            if task and task is not asyncio.current_task():
+            if task and self._active_callbacks.get(task) is not asyncio.current_task():
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
 
@@ -1207,16 +1209,28 @@ class BulkWebSocketClient:
         if event_type in self.handlers:
             for handler in tuple(self.handlers[event_type]):
                 try:
-                    if asyncio.iscoroutinefunction(handler):
-                        await handler(event_data)
-                    else:
+                    if not asyncio.iscoroutinefunction(handler):
                         handler(event_data)
-                except asyncio.CancelledError:
-                    # Cancelling a handler's own awaitable must not stop subsequent
-                    # deliveries. Connection teardown detaches the workers first.
-                    if asyncio.current_task() not in (self._order_task, self._error_task):
-                        raise
-                    self.logger.warning("Callback cancelled for %s", event_type)
+                        continue
+                    if event_type not in (Topic.ORDER, Topic.ERROR):
+                        await handler(event_data)
+                        continue
+
+                    # A cancelled callback is a result. Cancelling the worker
+                    # cancels gather itself and propagates through this method.
+                    worker = asyncio.current_task()
+                    callback = asyncio.create_task(handler(event_data))
+                    self._active_callbacks[worker] = callback
+                    try:
+                        result, = await asyncio.gather(callback, return_exceptions=True)
+                    finally:
+                        self._active_callbacks.pop(worker, None)
+                    if worker not in (self._order_task, self._error_task):
+                        return
+                    if isinstance(result, asyncio.CancelledError):
+                        self.logger.warning("Callback cancelled for %s", event_type)
+                    elif isinstance(result, Exception):
+                        raise result
                 except Exception as e:
                     self.logger.error(
                         f"Handler error for {event_type}: {e}",
