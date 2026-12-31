@@ -1920,9 +1920,7 @@ mod tests {
         server.await.unwrap();
     }
 
-    async fn local_pair(
-        capacity: usize,
-    ) -> (BulkWsClient, WebSocketStream<TcpStream>) {
+    async fn local_pair(capacity: usize) -> (BulkWsClient, WebSocketStream<TcpStream>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let config = WSConfig {
             url: format!("ws://{}", listener.local_addr().unwrap()),
@@ -1952,7 +1950,14 @@ mod tests {
             json!({"statuses": [{"filled": {}, "resting": {}}]}),
         ] {
             let send = client.place_limit_order(
-                "BTC-USD", Side::Buy, 100.0, 1.0, TimeInForce::IOC, false, None, None,
+                "BTC-USD",
+                Side::Buy,
+                100.0,
+                1.0,
+                TimeInForce::IOC,
+                false,
+                None,
+                None,
             );
             let respond = async {
                 let frame = socket.next().await.unwrap().unwrap();
@@ -1961,7 +1966,10 @@ mod tests {
                     "type": "action", "payload": {"status": "ok",
                     "response": {"type": "order", "data": data}}
                 }});
-                socket.send(Message::Text(reply.to_string().into())).await.unwrap();
+                socket
+                    .send(Message::Text(reply.to_string().into()))
+                    .await
+                    .unwrap();
             };
             let (result, ()) = tokio::join!(send, respond);
             let error = result.unwrap_err().to_string();
@@ -1977,11 +1985,15 @@ mod tests {
         let (entered, mut started) = mpsc::unbounded_channel();
         let (release, wait) = std::sync::mpsc::channel::<()>();
         let wait = Mutex::new(wait);
-        client.on(Topic::Order, move |_| {
-            if entered.send(()).is_ok() {
-                let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(10));
-            }
-        }).await;
+        client
+            .on(Topic::Order, move |_| {
+                if entered.send(()).is_ok() {
+                    tokio::task::block_in_place(|| {
+                        wait.lock().unwrap().recv_timeout(Duration::from_secs(10)).unwrap();
+                    });
+                }
+            })
+            .await;
 
         let update = |status: &str| {
             let row = json!({"type": "account", "data": {
@@ -1992,7 +2004,10 @@ mod tests {
             Message::Text(row.to_string().into())
         };
         socket.send(update("working")).await.unwrap();
-        time::timeout(Duration::from_secs(3), started.recv()).await.unwrap().unwrap();
+        time::timeout(Duration::from_secs(3), started.recv())
+            .await
+            .unwrap()
+            .unwrap();
         drop(started);
         client.wait_account_changed().await.unwrap();
         // One blocked callback and one queued order leave no room for the error.
@@ -2001,7 +2016,9 @@ mod tests {
         socket.send(update("notYetKnown")).await.unwrap();
         socket.send(update("working")).await.unwrap();
         client.wait_account_changed().await.unwrap();
-        let result = time::timeout(Duration::from_secs(2), client.open_orders(None)).await.unwrap();
+        let result = time::timeout(Duration::from_secs(2), client.open_orders(None))
+            .await
+            .unwrap();
         release.send(()).unwrap();
         assert!(result.unwrap_err().to_string().contains("snapshot"));
 
@@ -2011,7 +2028,10 @@ mod tests {
                 "marginUsed": 0.0, "notional": 0.0, "realizedPnl": 0.0,
                 "unrealizedPnl": 0.0, "fees": 0.0, "funding": 0.0}
         }});
-        socket.send(Message::Text(snapshot.to_string().into())).await.unwrap();
+        socket
+            .send(Message::Text(snapshot.to_string().into()))
+            .await
+            .unwrap();
         client.wait_account_changed().await.unwrap();
         assert!(client.open_orders(None).await.unwrap().is_empty());
         client.shutdown().await;
