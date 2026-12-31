@@ -409,7 +409,8 @@ client.whitelist_faucet("TARGET_PUBKEY_BASE58", whitelist=False)
 ## 7. The `OrderResponse` Type
 
 Parse raw exchange responses from `place_orders` using `OrderResponse.from_api()`,
-which returns a list — one entry per action submitted.
+which returns one entry per execution event. An action can produce several
+events. A single rejection can cover the whole transaction.
 
 ```python
 from bulk_api.messages import OrderResponse
@@ -440,9 +441,16 @@ for resp in responses:
 | `RESTING` | `"resting"` / `"placed"` | Limit order is live on the book |
 | `WORKING` | `"working"` | Order is being processed |
 | `FILLED` | `"filled"` | Fully filled immediately |
-| `PARTIALLY_FILLED` | `"partiallyFilled"` | Partially filled, remainder resting |
+| `PARTIALLY_FILLED` | `"partiallyFilled"` | Partially filled, remainder closed. See `meta["totalSz"]` and `meta["avgPx"]` |
 | `CANCELLED` | `"cancelled"` | Cancelled normally |
-| `CANCELLED_IOC` | `"cancelledIOC"` | IOC order cancelled (unfilled remainder) |
+| `CANCELLED_IOC` | `"cancelledIoc"` / `"cancelledIOC"` | IOC remainder cancelled |
+| `CANCELLED_INSUFFICIENT_BUDGET` | `"cancelledInsufficientBudget"` | Budget exhausted. Check `meta` for `filled_size` and `vwap` |
+| `EXPIRED` | `"expired"` | Order expired |
+| `PENDING` | `"pending"` | Waiting for placement |
+| `MODIFIED` | `"modified"` | Resting order changed and remains open |
+| `TRIGGERED` | `"triggered"` | Trigger completed |
+| `TRIGGER_FAILED` | `"triggerFailed"` | Trigger could not place the order |
+| `SIBLING_CANCELLED` | `"siblingCancelled"` | The other leg fired |
 | `CANCELLED_RISKLIMIT` | `"cancelledRiskLimit"` | Cancelled by risk engine |
 | `CANCELLED_SELFCROSSING` | `"cancelledSelfCrossing"` | Cancelled to prevent self-cross |
 | `CANCELLED_REDUCEONLY` | `"cancelledReduceOnly"` | Cancelled: reduce-only constraint |
@@ -456,10 +464,10 @@ for resp in responses:
 ### Helper methods
 
 ```python
-resp.is_error()    # True for ERROR, REJECTED_* variants
+resp.is_error()    # True for refusals, trigger failures and exchange errors
 resp.status.is_terminal()    # True if the order can no longer change state
 resp.status.is_cancelled()   # True for any CANCELLED_* variant
-resp.status.is_placed()      # True if the order is live (RESTING or WORKING)
+resp.status.is_placed()      # True for placements, modifications and fills
 ```
 
 ---

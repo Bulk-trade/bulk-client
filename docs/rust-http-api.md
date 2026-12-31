@@ -260,7 +260,9 @@ Pass `None` for both in normal usage.
 ### `place_tx(actions, account, nonce)` — raw transaction
 
 The primitive used by all convenience wrappers. Accepts any mix of `Action` variants,
-builds a signed `Transaction`, and returns one `Response` per action.
+builds a signed `Transaction`, and returns one `Response` per execution event.
+An action can produce several events. A single rejection can cover the whole
+transaction. Use order IDs to match results to orders when available.
 
 ```rust
 use bulk_sdk::{Action, LimitOrder, CancelAll, ActionMeta, Side, TimeInForce};

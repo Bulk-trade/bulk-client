@@ -636,7 +636,7 @@ class OrderResponse:
     def is_error(self) -> bool:
         """determine whether is an error"""
         match self.status:
-            case OrderStatus.ERROR:
+            case OrderStatus.ERROR | OrderStatus.CANCEL_REJECT:
                 return True
             case OrderStatus.REJECTED_RISKLIMIT:
                 return True
@@ -646,26 +646,48 @@ class OrderResponse:
                 return True
             case OrderStatus.REJECTED_CROSSING:
                 return True
+            case OrderStatus.TRIGGER_FAILED:
+                return True
             case _:
                 return False
 
     @classmethod
     def from_api(cls, data: Dict) -> List['OrderResponse']:
-        rlist = data.get("data",{}).get("payload",{}).get("response",{}).get("data",{}).get("statuses", [])
+        """Decode an HTTP action result or the same result inside a WebSocket post."""
+        try:
+            payload = data["data"]["payload"] if "data" in data else data
+            rows = payload["response"]["data"]["statuses"]
+        except (TypeError, KeyError) as error:
+            raise ValueError(f"Missing order results in {data!r}") from error
+        if not isinstance(rows, list):
+            raise ValueError(f"Expected a list of order results in {data!r}")
+
+        if not rows:
+            raise ValueError(f"Empty order results. Orders may have been executed. Check fills and open orders. Reply: {data!r}")
         responses = []
-        for response in rlist:
+        for response in rows:
+            if not isinstance(response, dict) or len(response) != 1:
+                raise ValueError(f"Expected one status per order result in {data!r}")
+            status_key, body = next(iter(response.items()))
+            if not isinstance(body, dict):
+                raise ValueError(f"Invalid order status body in {data!r}")
             match response:
                 case {"error": body}:
                     # Handle error
                     responses.append(cls(order_id=None, status=OrderStatus.ERROR, message=body.get("message",None), meta=body))
+                case {"transactionRejected": body}:
+                    # The exchange refused the whole transaction, no order of it was processed
+                    responses.append(cls(order_id=None, status=OrderStatus.ERROR, message=body.get("reason"), meta=body))
                 case _:
-                    status_key = next(iter(response.keys()))
-                    body = response[status_key]
-                    status = OrderStatus.from_string(status_key)  # or OrderStatus[status_key.upper()]
+                    status = OrderStatus.from_string(status_key)
+                    oid = body.get("oid")
+                    needs_id = status.is_placed() or status == OrderStatus.CANCELLED_INSUFFICIENT_BUDGET
+                    if needs_id and (not isinstance(oid, str) or not oid.strip()):
+                        raise ValueError(f"Missing order ID for {status_key} in {data!r}")
                     responses.append(cls(
-                        order_id=body.get("oid"),
+                        order_id=oid,
                         status=status,
-                        message=None,
+                        message=body.get("message") or body.get("reason") or body.get("error"),
                         meta=body
                     ))
         return responses

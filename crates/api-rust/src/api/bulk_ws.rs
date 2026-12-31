@@ -110,6 +110,10 @@ pub struct AccountState {
     pub margin: Margin,
     pub positions: HashMap<String, PositionInfo>,
     pub open_orders: HashMap<String, OrderState>,
+    /// An order update or the snapshot's orders could not be decoded.
+    /// Wait for a complete snapshot before relying on these orders.
+    #[serde(skip)]
+    pub open_orders_stale: bool,
     pub leverage_settings: HashMap<String, LeverageSetting>,
     pub commission_approvals: Vec<CommissionApproval>,
 }
@@ -182,6 +186,10 @@ impl BulkWsClient {
     /// # Arguments
     /// - `config`: web socket config
     pub async fn connect(config: WSConfig) -> eyre::Result<Self> {
+        Self::connect_with_event_capacity(config, 32768).await
+    }
+
+    async fn connect_with_event_capacity(config: WSConfig, capacity: usize) -> eyre::Result<Self> {
         if config.signer.is_some() && config.signature_domain.is_none() {
             bail!("signature domain is required when a WebSocket signer is configured");
         }
@@ -205,7 +213,7 @@ impl BulkWsClient {
         // Shared handler map between the dispatch task and BulkWsClient (for on() registration)
         let handlers: Arc<Mutex<HashMap<Topic, Vec<EventHandler>>>> = Arc::default();
         let handlers_task = Arc::clone(&handlers);
-        let (event_tx, mut event_rx) = mpsc::channel::<(Topic, Event)>(32768);
+        let (event_tx, mut event_rx) = mpsc::channel::<(Topic, Event)>(capacity);
 
         tokio::spawn(async move {
             while let Some((topic, event)) = event_rx.recv().await {
@@ -401,6 +409,8 @@ impl BulkWsClient {
     // ─────────────────────────────────────────────────────────────────────
 
     /// Open orders, optionally filtered by symbol.
+    /// Returns an error until a fresh snapshot if an invalid update could not
+    /// be reported through the callback queue.
     ///
     /// # Arguments
     /// - `symbol`: optional symbol to retrieve for
@@ -416,7 +426,7 @@ impl BulkWsClient {
             })
             .await
             .map_err(|_| eyre::eyre!("actor gone"))?;
-        Ok(rx.await?)
+        rx.await?
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -1142,6 +1152,12 @@ impl Actor {
                         }
 
                         Some(Command::GetOrders { symbol, respond }) => {
+                            if self.account_state.open_orders_stale {
+                                let _ = respond.send(Err(eyre::eyre!(
+                                    "order update lost; refresh the account snapshot before using open orders"
+                                )));
+                                continue;
+                            }
                             let orders = match symbol {
                                 Some(s) => self.account_state.open_orders
                                     .values()
@@ -1150,7 +1166,7 @@ impl Actor {
                                     .collect(),
                                 None => self.account_state.open_orders.values().cloned().collect(),
                             };
-                            let _ = respond.send(orders);
+                            let _ = respond.send(Ok(orders));
                         }
 
                         Some(Command::Shutdown) | None => {
@@ -1292,6 +1308,13 @@ impl Actor {
     // Account updates
     // ─────────────────────────────────────────────────────────────────────
 
+    fn valid_order_ids(orders: &[OrderState]) -> bool {
+        let mut ids = std::collections::HashSet::with_capacity(orders.len());
+        orders
+            .iter()
+            .all(|o| !o.order_id.trim().is_empty() && ids.insert(o.order_id.as_str()))
+    }
+
     async fn handle_account(&mut self, data: &Value) {
         let update_type = data["type"].as_str().unwrap_or("");
 
@@ -1319,11 +1342,10 @@ impl Actor {
                         .collect();
                 }
 
-                match serde_json::from_value::<Vec<OrderState>>(data["openOrders"].clone()) {
-                    Err(e) => error!(
-                        "account snapshot: invalid openOrders ({e}); retaining previous orders"
-                    ),
-                    Ok(orders) => {
+                let orders = serde_json::from_value::<Vec<OrderState>>(data["openOrders"].clone());
+                match orders {
+                    Ok(orders) if Self::valid_order_ids(&orders) => {
+                        self.account_state.open_orders_stale = false;
                         for order in &orders {
                             self.emit(Topic::Order, &Event::Order(order.clone()))
                         }
@@ -1331,6 +1353,11 @@ impl Actor {
                             .into_iter()
                             .map(|o| (o.order_id.clone(), o))
                             .collect();
+                    }
+                    _ => {
+                        self.account_state.open_orders_stale = true;
+                        error!("account snapshot: invalid openOrders, retaining previous orders");
+                        self.emit(Topic::Error, &Event::Error(data.clone()));
                     }
                 }
 
@@ -1363,7 +1390,10 @@ impl Actor {
             }
 
             "orderUpdate" => {
-                if let Ok(order) = serde_json::from_value::<OrderState>(data.clone()) {
+                if let Some(order) = serde_json::from_value::<OrderState>(data.clone())
+                    .ok()
+                    .filter(|o| !o.order_id.trim().is_empty())
+                {
                     let oid = order.order_id.clone();
                     if order.status.is_terminal() {
                         self.account_state.open_orders.remove(&oid);
@@ -1374,6 +1404,10 @@ impl Actor {
                     self.publish_account();
                 } else {
                     error!("Could not parse order event: {:?}", data);
+                    // Delivery of a callback never establishes that the map is current.
+                    self.account_state.open_orders_stale = true;
+                    self.publish_account();
+                    self.emit(Topic::Error, &Event::Error(data.clone()));
                 }
             }
 
@@ -1469,8 +1503,11 @@ impl Actor {
                     self.emit(Topic::Error, &Event::Error(data.clone()));
                 } else {
                     let responses = Response::parse_responses(data);
+                    if responses.is_err() {
+                        self.emit(Topic::Error, &Event::Error(data.clone()));
+                    }
                     if let Some((_, tx)) = pending {
-                        let _ = tx.send(Ok(responses));
+                        let _ = tx.send(responses);
                     }
                 }
             }
@@ -1496,7 +1533,18 @@ impl Actor {
                     let _ = tx.send(Ok(vec![response]));
                 }
             }
-            _ => panic!("unknown response type: {}", rtype),
+            _ => {
+                error!("Cannot read the answer to request {request_id}: {data}");
+                if let Some((request, tx)) = pending {
+                    let _ = tx.send(Err(eyre::eyre!(
+                        "cannot read the answer; the orders may have been executed: check open \
+                         orders and fills before sending them again; request: {}; response: {}",
+                        request,
+                        data
+                    )));
+                }
+                self.emit(Topic::Error, &Event::Error(data.clone()));
+            }
         }
     }
 
@@ -1751,5 +1799,411 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_finished_order_leaves_the_open_orders_and_an_unknown_status_does_not_close_one() {
+        let finished = ["cancelledIoc", "cancelledInsufficientBudget", "expired"];
+        let statuses = finished.into_iter().chain(["notYetKnown"]);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (advance, mut receive) = mpsc::channel::<()>(1);
+        let server = tokio::spawn(async move {
+            let mut socket = tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
+                .await
+                .unwrap();
+            for status in statuses.flat_map(|next| ["working", next]) {
+                receive.recv().await.unwrap();
+                let update = json!({"type": "account", "data": {
+                    "type": "orderUpdate", "ot": "sweep", "status": status,
+                    "sym": "BTC-USD", "oid": "order-1", "px": 100.0,
+                    "origSz": 2.0, "sz": 2.0, "fillSz": 0.0, "vwap": 0.0,
+                    "tif": "ioc", "r": false, "mk": false, "ts": 7
+                }});
+                socket
+                    .send(Message::Text(update.to_string().into()))
+                    .await
+                    .unwrap();
+            }
+            while let Some(message) = socket.next().await {
+                if matches!(message, Ok(Message::Close(_)) | Err(_)) {
+                    break;
+                }
+            }
+        });
+        let mut client = BulkWsClient::connect(WSConfig {
+            url: format!("ws://{address}"),
+            track_account: false,
+            track_ticker: false,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let (report, mut errors) = mpsc::unbounded_channel();
+        client
+            .on(Topic::Error, move |event| {
+                if let Event::Error(data) = event {
+                    report.send(data.clone()).unwrap();
+                }
+            })
+            .await;
+        for status in finished {
+            for open in [1, 0] {
+                advance.send(()).await.unwrap();
+                let state = time::timeout(Duration::from_secs(2), client.wait_account_changed())
+                    .await
+                    .unwrap_or_else(|_| panic!("no update with {open} open orders for {status}"))
+                    .unwrap();
+                assert_eq!(state.open_orders.len(), open, "{status}");
+            }
+        }
+        for _ in ["working", "notYetKnown"] {
+            advance.send(()).await.unwrap();
+        }
+        let error = time::timeout(Duration::from_secs(2), errors.recv())
+            .await
+            .expect("an unknown status must send an error")
+            .unwrap();
+        assert_eq!(error["status"], "notYetKnown");
+        let retained = client.account_rx.borrow().clone();
+        assert_eq!(retained.open_orders.len(), 1);
+        assert!(retained.open_orders.contains_key("order-1"));
+        assert!(retained.open_orders_stale);
+        assert!(client.open_orders(None).await.is_err());
+        client.shutdown().await;
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_cannot_be_read_fails_the_request_at_once() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let mut socket = tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
+                .await
+                .unwrap();
+            while let Some(Ok(message)) = socket.next().await {
+                let Message::Text(text) = message else {
+                    continue;
+                };
+                let request: Value = serde_json::from_str(&text).unwrap();
+                if request["method"] == "post" {
+                    let answer = json!({"type": "post", "id": request["id"], "data": {
+                        "type": "notYetKnown", "payload": {"oid": "order-1"}
+                    }});
+                    socket
+                        .send(Message::Text(answer.to_string().into()))
+                        .await
+                        .unwrap();
+                }
+            }
+        });
+        let client = BulkWsClient::connect(WSConfig {
+            url: format!("ws://{address}"),
+            signer: Some(
+                TransactionSigner::from_private_key("11111111111111111111111111111111").unwrap(),
+            ),
+            signature_domain: Some(SignatureDomain::Devnet),
+            track_account: false,
+            track_ticker: false,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        // The second request shows that the client still works after the first answer.
+        for _ in 0..2 {
+            let error = client
+                .place_limit_order(
+                    "BTC-USD",
+                    Side::Buy,
+                    100.0,
+                    1.0,
+                    TimeInForce::IOC,
+                    false,
+                    None,
+                    None,
+                )
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("may have been executed"), "{error}");
+            assert!(error.contains("notYetKnown"), "{error}");
+        }
+        client.shutdown().await;
+        server.await.unwrap();
+    }
+
+    async fn local_pair(capacity: usize) -> (BulkWsClient, WebSocketStream<TcpStream>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = WSConfig {
+            url: format!("ws://{}", listener.local_addr().unwrap()),
+            signer: Some(
+                TransactionSigner::from_private_key("11111111111111111111111111111111").unwrap(),
+            ),
+            signature_domain: Some(SignatureDomain::Devnet),
+            track_account: false,
+            track_ticker: false,
+            ..Default::default()
+        };
+        let (client, socket) = tokio::join!(
+            BulkWsClient::connect_with_event_capacity(config, capacity),
+            async { tokio_tungstenite::accept_async(listener.accept().await.unwrap().0).await }
+        );
+        (client.unwrap(), socket.unwrap())
+    }
+
+    #[tokio::test]
+    async fn malformed_order_results_fail_without_losing_the_reply() {
+        let (client, mut socket) = local_pair(8).await;
+        for data in [
+            json!({}),
+            json!({"statuses": "not a list"}),
+            json!({"statuses": []}),
+            json!({"statuses": [{"resting": {}}]}),
+            json!({"statuses": [{"filled": {"oid": "one"}},
+                {"cancelledInsufficientBudget": {"filled_size": 0.4}}]}),
+            json!({"statuses": [{"filled": {"oid": ""}}]}),
+            json!({"statuses": [{"filled": {"oid": "filled-order"}}, null]}),
+            json!({"statuses": [{}]}),
+            json!({"statuses": [{"filled": {}, "resting": {}}]}),
+        ] {
+            let send = client.place_limit_order(
+                "BTC-USD",
+                Side::Buy,
+                100.0,
+                1.0,
+                TimeInForce::IOC,
+                false,
+                None,
+                None,
+            );
+            let respond = async {
+                let frame = socket.next().await.unwrap().unwrap();
+                let request: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+                let reply = json!({"type": "post", "id": request["id"], "data": {
+                    "type": "action", "payload": {"status": "ok",
+                    "response": {"type": "order", "data": data}}
+                }});
+                socket
+                    .send(Message::Text(reply.to_string().into()))
+                    .await
+                    .unwrap();
+            };
+            let (result, ()) = tokio::join!(send, respond);
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains("may have been executed"), "{error}");
+            assert!(error.contains(&data.to_string()), "{error}");
+        }
+        client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn cancel_refusals_and_negative_acks_are_errors() {
+        let (client, mut socket) = local_pair(8).await;
+        for data in [
+            json!({"type": "action", "payload": {"status": "ok", "response": {
+                "data": {"statuses": [{"cancelAllRejected": {"reason": "denied"}}]}
+            }}}),
+            json!({"type": "action", "payload": {"status": "ok", "response": {
+                "data": {"statuses": [{"cancelOneRejected": {"message": "denied"}}]}
+            }}}),
+            json!({"type": "ack", "ok": false, "message": "denied"}),
+        ] {
+            let cancel = client.cancel_all(vec!["BTC-USD".into()], None, None);
+            let respond = async {
+                let frame = socket.next().await.unwrap().unwrap();
+                let request: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+                let reply = json!({"type": "post", "id": request["id"], "data": data});
+                socket
+                    .send(Message::Text(reply.to_string().into()))
+                    .await
+                    .unwrap();
+            };
+            let (response, ()) = tokio::join!(cancel, respond);
+            let response = response.unwrap();
+            assert!(response.is_error());
+            assert_eq!(response.message.as_deref(), Some("denied"));
+        }
+        client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn ambiguous_snapshot_orders_cannot_restore_validity() {
+        let (mut client, mut socket) = local_pair(8).await;
+        let order = json!({
+            "status": "working", "ot": "limit", "tif": "gtc", "sym": "BTC-USD",
+            "oid": "one", "px": 100.0, "origSz": 2.0, "sz": 2.0, "fillSz": 0.0,
+            "vwap": 0.0, "r": false, "mk": true, "ts": 7
+        });
+        let mut blank = order.clone();
+        blank["oid"] = json!(" ");
+        for (orders, stale) in [
+            (json!([order]), false),
+            (json!([order, order]), true),
+            (json!([blank]), true),
+            (json!([order]), false),
+        ] {
+            let frame = json!({"type": "account", "data": {
+                "type": "accountSnapshot", "openOrders": orders
+            }});
+            socket
+                .send(Message::Text(frame.to_string().into()))
+                .await
+                .unwrap();
+            let state = time::timeout(Duration::from_secs(2), client.wait_account_changed())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(state.open_orders.contains_key("one"));
+            assert_eq!(state.open_orders_stale, stale);
+            assert_eq!(client.open_orders(None).await.is_err(), stale);
+        }
+        client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn unknown_order_invalidates_watch_without_a_callback() {
+        let (mut client, mut socket) = local_pair(8).await;
+        for status in ["working", "notYetKnown"] {
+            let row = json!({"type": "account", "data": {
+                "type": "orderUpdate", "status": status, "ot": "limit", "tif": "gtc",
+                "sym": "BTC-USD", "oid": "one", "px": 100.0, "origSz": 2.0, "sz": 2.0,
+                "fillSz": 0.0, "vwap": 0.0, "r": false, "mk": true, "ts": 7
+            }});
+            socket
+                .send(Message::Text(row.to_string().into()))
+                .await
+                .unwrap();
+            let state = time::timeout(Duration::from_secs(2), client.wait_account_changed())
+                .await
+                .expect("an unknown order must invalidate the watch")
+                .unwrap();
+            assert!(state.open_orders.contains_key("one"));
+            assert_eq!(state.open_orders_stale, status != "working");
+        }
+        assert!(client.open_orders(None).await.is_err());
+        client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn cancel_all_reports_a_transaction_refusal() {
+        let (client, mut socket) = local_pair(8).await;
+        let cancel = client.cancel_all(vec!["BTC-USD".into()], None, None);
+        let respond = async {
+            let frame = socket.next().await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+            let reply = json!({"type": "post", "id": request["id"], "data": {
+                "type": "action", "payload": {"status": "ok", "response": {
+                    "type": "order", "data": {"statuses": [{"transactionRejected": {"reason": "expired"}}]}
+                }}
+            }});
+            socket
+                .send(Message::Text(reply.to_string().into()))
+                .await
+                .unwrap();
+        };
+        let (result, ()) = tokio::join!(cancel, respond);
+        let response = result.unwrap();
+        assert_eq!(response.message.as_deref(), Some("expired"));
+        assert!(response.is_error());
+        client.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+    async fn missed_order_error_invalidates_reads_until_a_snapshot() {
+        // Leave room for the connection event during startup.
+        let (mut client, mut socket) = local_pair(2).await;
+        let (entered, mut started) = mpsc::unbounded_channel();
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let wait = Mutex::new(wait);
+        client
+            .on(Topic::Order, move |_| {
+                if entered.send(()).is_ok() {
+                    tokio::task::block_in_place(|| {
+                        wait.lock()
+                            .unwrap()
+                            .recv_timeout(Duration::from_secs(10))
+                            .unwrap();
+                    });
+                }
+            })
+            .await;
+
+        let update = |status: &str| {
+            let row = json!({"type": "account", "data": {
+                "type": "orderUpdate", "status": status, "ot": "limit", "tif": "gtc",
+                "sym": "BTC-USD", "oid": "one", "px": 100.0, "origSz": 2.0, "sz": 2.0,
+                "fillSz": 0.0, "vwap": 0.0, "r": false, "mk": true, "ts": 7
+            }});
+            Message::Text(row.to_string().into())
+        };
+        socket.send(update("working")).await.unwrap();
+        time::timeout(Duration::from_secs(3), started.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        drop(started);
+        client.wait_account_changed().await.unwrap();
+        // With the first callback blocked, two queued orders fill both slots.
+        for _ in 0..2 {
+            socket.send(update("working")).await.unwrap();
+            client.wait_account_changed().await.unwrap();
+        }
+        socket.send(update("notYetKnown")).await.unwrap();
+        let stale = time::timeout(Duration::from_secs(2), client.wait_account_changed())
+            .await
+            .expect("lost warnings must invalidate the watch immediately")
+            .unwrap();
+        assert!(stale.open_orders_stale);
+        assert!(stale.open_orders.contains_key("one"));
+        let result = time::timeout(Duration::from_secs(2), client.open_orders(None))
+            .await
+            .unwrap();
+        release.send(()).unwrap();
+        assert!(result.unwrap_err().to_string().contains("snapshot"));
+
+        let snapshot = json!({"type": "account", "data": {
+            "type": "accountSnapshot", "openOrders": [], "positions": [],
+            "margin": {"totalBalance": 1.0, "availableBalance": 1.0,
+                "marginUsed": 0.0, "notional": 0.0, "realizedPnl": 0.0,
+                "unrealizedPnl": 0.0, "fees": 0.0, "funding": 0.0}
+        }});
+        let mut margin = snapshot["data"]["margin"].clone();
+        margin["type"] = json!("marginUpdate");
+        let margin = json!({"type": "account", "data": margin});
+        let (state, sent) = tokio::join!(
+            biased;
+            client.wait_next_account_update(),
+            socket.send(Message::Text(margin.to_string().into()))
+        );
+        sent.unwrap();
+        assert!(state.unwrap().open_orders_stale);
+        socket
+            .send(Message::Text(snapshot.to_string().into()))
+            .await
+            .unwrap();
+        assert!(
+            !client
+                .wait_account_changed()
+                .await
+                .unwrap()
+                .open_orders_stale
+        );
+        assert!(client.open_orders(None).await.unwrap().is_empty());
+        let mut bad = snapshot;
+        bad["data"]["openOrders"] = json!([{"status": "notYetKnown"}]);
+        socket
+            .send(Message::Text(bad.to_string().into()))
+            .await
+            .unwrap();
+        assert!(
+            client
+                .wait_account_changed()
+                .await
+                .unwrap()
+                .open_orders_stale
+        );
+        assert!(client.open_orders(None).await.is_err());
+        client.shutdown().await;
     }
 }

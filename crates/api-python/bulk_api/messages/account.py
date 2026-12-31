@@ -1,3 +1,4 @@
+import math
 import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
@@ -34,12 +35,24 @@ class OrderState:
 
     @classmethod
     def from_api(cls, data: Dict) -> 'OrderState':
-        signed_sz = data.get('sz', data.get('size', 0.0))
+        status = OrderStatus.from_string(data.get('status'))
+        symbol = data.get('sym', data.get('symbol'))
+        signed_sz = data.get('sz', data.get('size'))
+        if not status.is_terminal():
+            if not isinstance(symbol, str) or not symbol.strip():
+                raise ValueError("Missing symbol for live order")
+            if type(signed_sz) not in (int, float) or (isinstance(signed_sz, float) and not math.isfinite(signed_sz)):
+                raise ValueError("Invalid signed size for live order")
+        elif signed_sz is None:
+            signed_sz = 0.0
+        oid = data.get('oid', data.get('orderId'))
+        if not isinstance(oid, str) or not oid.strip():
+            raise ValueError("Missing order ID")
         return cls(
             timestamp=data.get('ts', data.get('timestamp')),
-            symbol=data.get('sym', data.get('symbol')),
-            order_id=data.get('oid', data.get('orderId')),
-            status=OrderStatus.from_string(data.get('status')),
+            symbol=symbol,
+            order_id=oid,
+            status=status,
             side=Side.BUY if signed_sz >= 0 else Side.SELL,        # derived from sign of 'sz'
             price=data.get('px', data.get('price')),
             vwap=data.get('vwap', 0.0),

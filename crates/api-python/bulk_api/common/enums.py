@@ -51,6 +51,20 @@ class OrderStatus(Enum):
     REJECTED_RISKLIMIT = 13
     REJECTED_INVALID = 14
     CANCEL_REJECT = 15
+    # The account could not pay for more of the order. A part of it may have filled.
+    CANCELLED_INSUFFICIENT_BUDGET = 16
+    # A Sweep or TWAP order ran out of time without a fill
+    EXPIRED = 17
+    # The other leg of a one-cancels-the-other pair fired, so this one was cancelled
+    SIBLING_CANCELLED = 18
+    # A conditional order fired, but its order could not be placed
+    TRIGGER_FAILED = 19
+    # A conditional order fired. The order that it places sends its own updates.
+    TRIGGERED = 20
+    # The size of a resting order was changed. The order is still open.
+    MODIFIED = 21
+    # Accepted but not yet placed
+    PENDING = 22
 
     def __str__(self):
         """Convert to string for API"""
@@ -62,14 +76,26 @@ class OrderStatus(Enum):
 
     def is_terminal(self) -> bool:
         """Determine if the order is terminal or not"""
+        if self is OrderStatus.ERROR:
+            return True
+        if self in (OrderStatus.MODIFIED, OrderStatus.PENDING):
+            return False
         return self.value > OrderStatus.WORKING.value
 
     def is_cancelled(self) -> bool:
         """Determine if the order is cancelled or not"""
+        if self is OrderStatus.ERROR:
+            return False
+        if self in (OrderStatus.CANCELLED_INSUFFICIENT_BUDGET, OrderStatus.EXPIRED, OrderStatus.SIBLING_CANCELLED):
+            return True
         return self.value >= OrderStatus.CANCELLED.value and self.value <= OrderStatus.CANCELLED_REDUCEONLY.value
 
     def is_placed(self) -> bool:
         """Determine if the order was placed or not"""
+        if self is OrderStatus.ERROR:
+            return False
+        if self is OrderStatus.MODIFIED:
+            return True
         return self.value > OrderStatus.NONE.value and self.value < OrderStatus.CANCEL_PENDING.value
 
     @classmethod
@@ -98,8 +124,23 @@ class OrderStatus(Enum):
                 return OrderStatus.CANCELLED_SELFCROSSING
             case "cancelledReduceOnly":
                 return OrderStatus.CANCELLED_REDUCEONLY
-            case "cancelledIOC":
+            # The exchange sends the first form
+            case "cancelledIoc" | "cancelledIOC":
                 return OrderStatus.CANCELLED_IOC
+            case "cancelledInsufficientBudget":
+                return OrderStatus.CANCELLED_INSUFFICIENT_BUDGET
+            case "expired":
+                return OrderStatus.EXPIRED
+            case "siblingCancelled":
+                return OrderStatus.SIBLING_CANCELLED
+            case "triggerFailed":
+                return OrderStatus.TRIGGER_FAILED
+            case "triggered":
+                return OrderStatus.TRIGGERED
+            case "modified":
+                return OrderStatus.MODIFIED
+            case "pending":
+                return OrderStatus.PENDING
             case "rejectedCrossing":
                 return OrderStatus.REJECTED_CROSSING
             case "rejectedDuplicate":

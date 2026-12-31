@@ -516,7 +516,7 @@ impl BulkHttpClient {
         }
 
         let data: Value = resp.json().await?;
-        Ok(Response::parse_responses(&data))
+        Response::parse_responses(&data)
     }
 
     /// Place a single limit order.

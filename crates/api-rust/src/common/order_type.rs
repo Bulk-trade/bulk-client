@@ -10,4 +10,6 @@ pub enum OrderType {
     Range,
     Trigger,
     Trailing,
+    Sweep,
+    Twap,
 }
