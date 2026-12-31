@@ -97,7 +97,7 @@ mod tests {
             }
         });
 
-        let responses = Response::parse_responses(&data);
+        let responses = Response::parse_responses(&data).expect("valid order response");
 
         assert_eq!(responses.len(), 1);
         assert_eq!(responses[0].status, "proposalFailed");
@@ -118,7 +118,7 @@ mod tests {
             }
         });
 
-        let responses = Response::parse_responses(&data);
+        let responses = Response::parse_responses(&data).expect("valid order response");
 
         assert_eq!(responses[0].status, "resting");
         assert_eq!(responses[0].order_id.as_deref(), Some("order-id"));
@@ -141,7 +141,7 @@ mod tests {
             }
         });
 
-        let responses = Response::parse_responses(&data);
+        let responses = Response::parse_responses(&data).expect("valid order response");
 
         assert_eq!(
             responses[0].message.as_deref(),
@@ -159,7 +159,7 @@ mod tests {
             }
         });
 
-        let responses = Response::parse_responses(&data);
+        let responses = Response::parse_responses(&data).expect("valid order response");
 
         assert_eq!(responses[0].message.as_deref(), Some("expired"));
     }
