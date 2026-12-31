@@ -1897,4 +1897,101 @@ mod tests {
         client.shutdown().await;
         server.await.unwrap();
     }
+
+    async fn local_pair(
+        capacity: usize,
+    ) -> (BulkWsClient, WebSocketStream<TcpStream>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = WSConfig {
+            url: format!("ws://{}", listener.local_addr().unwrap()),
+            signer: Some(
+                TransactionSigner::from_private_key("11111111111111111111111111111111").unwrap(),
+            ),
+            signature_domain: Some(SignatureDomain::Devnet),
+            track_account: false,
+            track_ticker: false,
+            ..Default::default()
+        };
+        let (client, socket) = tokio::join!(
+            BulkWsClient::connect_with_event_capacity(config, capacity),
+            async { tokio_tungstenite::accept_async(listener.accept().await.unwrap().0).await }
+        );
+        (client.unwrap(), socket.unwrap())
+    }
+
+    #[tokio::test]
+    async fn malformed_order_results_fail_without_losing_the_reply() {
+        let (client, mut socket) = local_pair(8).await;
+        for data in [
+            json!({}),
+            json!({"statuses": "not a list"}),
+            json!({"statuses": [{"filled": {"oid": "filled-order"}}, null]}),
+            json!({"statuses": [{}]}),
+            json!({"statuses": [{"filled": {}, "resting": {}}]}),
+        ] {
+            let send = client.place_limit_order(
+                "BTC-USD", Side::Buy, 100.0, 1.0, TimeInForce::IOC, false, None, None,
+            );
+            let respond = async {
+                let frame = socket.next().await.unwrap().unwrap();
+                let request: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+                let reply = json!({"type": "post", "id": request["id"], "data": {
+                    "type": "action", "payload": {"status": "ok",
+                    "response": {"type": "order", "data": data}}
+                }});
+                socket.send(Message::Text(reply.to_string().into())).await.unwrap();
+            };
+            let (result, ()) = tokio::join!(send, respond);
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains("may have been executed"), "{error}");
+            assert!(error.contains(&data.to_string()), "{error}");
+        }
+        client.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+    async fn missed_order_error_invalidates_reads_until_a_snapshot() {
+        let (mut client, mut socket) = local_pair(1).await;
+        let (entered, mut started) = mpsc::unbounded_channel();
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let wait = Mutex::new(wait);
+        client.on(Topic::Order, move |_| {
+            if entered.send(()).is_ok() {
+                let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(10));
+            }
+        }).await;
+
+        let update = |status: &str| {
+            let row = json!({"type": "account", "data": {
+                "type": "orderUpdate", "status": status, "ot": "limit", "tif": "gtc",
+                "sym": "BTC-USD", "oid": "one", "px": 100.0, "origSz": 2.0, "sz": 2.0,
+                "fillSz": 0.0, "vwap": 0.0, "r": false, "mk": true, "ts": 7
+            }});
+            Message::Text(row.to_string().into())
+        };
+        socket.send(update("working")).await.unwrap();
+        time::timeout(Duration::from_secs(3), started.recv()).await.unwrap().unwrap();
+        drop(started);
+        client.wait_account_changed().await.unwrap();
+        // One blocked callback and one queued order leave no room for the error.
+        socket.send(update("working")).await.unwrap();
+        client.wait_account_changed().await.unwrap();
+        socket.send(update("notYetKnown")).await.unwrap();
+        socket.send(update("working")).await.unwrap();
+        client.wait_account_changed().await.unwrap();
+        let result = time::timeout(Duration::from_secs(2), client.open_orders(None)).await.unwrap();
+        release.send(()).unwrap();
+        assert!(result.unwrap_err().to_string().contains("snapshot"));
+
+        let snapshot = json!({"type": "account", "data": {
+            "type": "accountSnapshot", "openOrders": [], "positions": [],
+            "margin": {"totalBalance": 1.0, "availableBalance": 1.0,
+                "marginUsed": 0.0, "notional": 0.0, "realizedPnl": 0.0,
+                "unrealizedPnl": 0.0, "fees": 0.0, "funding": 0.0}
+        }});
+        socket.send(Message::Text(snapshot.to_string().into())).await.unwrap();
+        client.wait_account_changed().await.unwrap();
+        assert!(client.open_orders(None).await.unwrap().is_empty());
+        client.shutdown().await;
+    }
 }
