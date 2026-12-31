@@ -1308,6 +1308,13 @@ impl Actor {
     // Account updates
     // ─────────────────────────────────────────────────────────────────────
 
+    fn valid_order_ids(orders: &[OrderState]) -> bool {
+        let mut ids = std::collections::HashSet::with_capacity(orders.len());
+        orders
+            .iter()
+            .all(|o| !o.order_id.trim().is_empty() && ids.insert(o.order_id.as_str()))
+    }
+
     async fn handle_account(&mut self, data: &Value) {
         let update_type = data["type"].as_str().unwrap_or("");
 
@@ -1335,15 +1342,9 @@ impl Actor {
                         .collect();
                 }
 
-                match serde_json::from_value::<Vec<OrderState>>(data["openOrders"].clone()) {
-                    Err(e) => {
-                        self.account_state.open_orders_stale = true;
-                        error!(
-                            "account snapshot: invalid openOrders ({e}); retaining previous orders"
-                        );
-                        self.emit(Topic::Error, &Event::Error(data.clone()));
-                    }
-                    Ok(orders) => {
+                let orders = serde_json::from_value::<Vec<OrderState>>(data["openOrders"].clone());
+                match orders {
+                    Ok(orders) if Self::valid_order_ids(&orders) => {
                         self.account_state.open_orders_stale = false;
                         for order in &orders {
                             self.emit(Topic::Order, &Event::Order(order.clone()))
@@ -1352,6 +1353,11 @@ impl Actor {
                             .into_iter()
                             .map(|o| (o.order_id.clone(), o))
                             .collect();
+                    }
+                    _ => {
+                        self.account_state.open_orders_stale = true;
+                        error!("account snapshot: invalid openOrders, retaining previous orders");
+                        self.emit(Topic::Error, &Event::Error(data.clone()));
                     }
                 }
 
@@ -1384,7 +1390,10 @@ impl Actor {
             }
 
             "orderUpdate" => {
-                if let Ok(order) = serde_json::from_value::<OrderState>(data.clone()) {
+                if let Some(order) = serde_json::from_value::<OrderState>(data.clone())
+                    .ok()
+                    .filter(|o| !o.order_id.trim().is_empty())
+                {
                     let oid = order.order_id.clone();
                     if order.status.is_terminal() {
                         self.account_state.open_orders.remove(&oid);

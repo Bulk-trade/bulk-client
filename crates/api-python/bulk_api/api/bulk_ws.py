@@ -203,12 +203,7 @@ class BulkWebSocketClient:
             except asyncio.CancelledError:
                 pass
 
-        self._queued_errors.clear()
-        for task in (self._error_task, self._order_task):
-            if task and task is not asyncio.current_task():
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
-        self._queued_orders.clear()
+        await self._retire_callbacks()
 
         if self.ws:
             await self.ws.close()
@@ -661,9 +656,22 @@ class BulkWebSocketClient:
 
     # ==================== CONNECTION HANDLING ====================
 
+    async def _retire_callbacks(self):
+        """End this connection's callbacks before a replacement snapshot can arrive."""
+        self.open_orders_stale = True
+        tasks = (self._order_task, self._error_task)
+        self._order_task = self._error_task = None
+        self._queued_orders.clear()
+        self._queued_errors.clear()
+        for task in tasks:
+            if task and task is not asyncio.current_task():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
     async def _reconnect(self):
         """Reconnect with exponential backoff"""
         self.state = ConnectionState.RECONNECTING
+        await self._retire_callbacks()
         self.reconnect_attempts += 1
 
         try:
@@ -692,6 +700,9 @@ class BulkWebSocketClient:
                 except Exception as e:
                     self.logger.error(f"Message handling error: {e}", exc_info=True)
 
+            # A normal close ends iteration without raising ConnectionClosed.
+            self.state = ConnectionState.DISCONNECTED
+            await self._retire_callbacks()
         except websockets.exceptions.ConnectionClosed:
             self.logger.warning("WebSocket connection closed")
             await self._reconnect()
@@ -1161,7 +1172,12 @@ class BulkWebSocketClient:
 
     async def _emit_event(self, event_type: Topic, event_data: Any):
         """Keep the reader free when order or error handlers await a post reply."""
-        if event_type not in (Topic.ORDER, Topic.ERROR) or not any(
+        if event_type not in (Topic.ORDER, Topic.ERROR):
+            await self._call_handlers(event_type, event_data)
+            return
+        worker = self._order_task if event_type == Topic.ORDER else self._error_task
+        # A listener can be removed while earlier events are still queued.
+        if (worker is None or worker.done()) and not any(
             asyncio.iscoroutinefunction(h) for h in self.handlers.get(event_type, ())
         ):
             await self._call_handlers(event_type, event_data)
@@ -1189,12 +1205,18 @@ class BulkWebSocketClient:
 
     async def _call_handlers(self, event_type: Topic, event_data: Any):
         if event_type in self.handlers:
-            for handler in self.handlers[event_type]:
+            for handler in tuple(self.handlers[event_type]):
                 try:
                     if asyncio.iscoroutinefunction(handler):
                         await handler(event_data)
                     else:
                         handler(event_data)
+                except asyncio.CancelledError:
+                    # Cancelling a handler's own awaitable must not stop subsequent
+                    # deliveries. Connection teardown detaches the workers first.
+                    if asyncio.current_task() not in (self._order_task, self._error_task):
+                        raise
+                    self.logger.warning("Callback cancelled for %s", event_type)
                 except Exception as e:
                     self.logger.error(
                         f"Handler error for {event_type}: {e}",
@@ -1225,7 +1247,8 @@ class BulkWebSocketClient:
             oid = response.order_id
 
             # ID-less actions may also cancel orders from earlier transactions.
-            if None in oids and not response.status.is_placed():
+            if (None in oids and not response.status.is_placed()
+                    and response.status != OrderStatus.CANCELLED_INSUFFICIENT_BUDGET):
                 continue
             if oid is None and response.is_error():
                 continue

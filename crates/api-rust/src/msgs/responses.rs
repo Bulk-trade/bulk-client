@@ -70,7 +70,13 @@ impl Response {
             if oid.is_none()
                 && matches!(
                     name.as_str(),
-                    "resting" | "placed" | "working" | "filled" | "partiallyFilled" | "modified"
+                    "resting"
+                        | "placed"
+                        | "working"
+                        | "filled"
+                        | "partiallyFilled"
+                        | "modified"
+                        | "cancelledInsufficientBudget"
                 )
             {
                 return Err(invalid());

@@ -681,7 +681,8 @@ class OrderResponse:
                 case _:
                     status = OrderStatus.from_string(status_key)
                     oid = body.get("oid")
-                    if status.is_placed() and (not isinstance(oid, str) or not oid.strip()):
+                    needs_id = status.is_placed() or status == OrderStatus.CANCELLED_INSUFFICIENT_BUDGET
+                    if needs_id and (not isinstance(oid, str) or not oid.strip()):
                         raise ValueError(f"Missing order ID for {status_key} in {data!r}")
                     responses.append(cls(
                         order_id=oid,
