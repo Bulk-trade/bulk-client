@@ -9,10 +9,12 @@ source "${SCRIPT_DIR}/include/common.sh"
 usage() {
   cat >&2 <<EOF
 Usage: $0 <symbol> <low|medium|high> --config-dir <dir> --executor-config <file>
+          [--liquidator-config <file>]
           [--skip-currency] [--dry-run] [-ledger] [-url <api-url>]
           [-net <mainnet|testnet|devnet|local>]
 
 Uses ref/{low,medium,high}.json5 models and the matching risk/ref/*.csv.
+Loads liquidator.json5 from --config-dir unless --liquidator-config is supplied.
 Submits all market configuration actions in one admin multisig proposal.
 EOF
 }

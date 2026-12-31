@@ -28,6 +28,8 @@ from bulk_api.messages import (
     HistoryPage,
     LimitOrder,
     MarketOrder,
+    SweepAlgoOrder,
+    TWAPAlgoOrder,
     RiskEvent,
     RevokeBuilderCode,
     TerminalOrder,
@@ -419,13 +421,14 @@ class BulkHttpClient:
 
     def place_orders(
         self,
-        txns: list[dict | LimitOrder | MarketOrder | CancelOrder | CancelAll | ApproveBuilderCode | RevokeBuilderCode],
+        txns: list[dict | LimitOrder | MarketOrder | SweepAlgoOrder | TWAPAlgoOrder | CancelOrder | CancelAll | ApproveBuilderCode | RevokeBuilderCode],
         nonce: int | None = None,
     ) -> dict:
         """
         Place multiple order-related tx in a single transaction
         - limit orders: either json/dict spec or LimitOrder object
         - market orders: either json/dict spec or MarketOrder object
+        - algo orders: SweepAlgoOrder or TWAPAlgoOrder
         - cancel orders: either json/dict spec or CancelOrder object
         - cancel all orders: either json/dict spec or CancelAll object
 
@@ -447,7 +450,7 @@ class BulkHttpClient:
             match tx:
                 case LimitOrder():
                     order_objects.append(tx.to_api())
-                case MarketOrder():
+                case MarketOrder() | SweepAlgoOrder() | TWAPAlgoOrder():
                     order_objects.append(tx.to_api())
                 case CancelOrder():
                     order_objects.append(tx.to_api())
@@ -757,7 +760,7 @@ class BulkHttpClient:
         if not 200 <= response.status_code < 300:
             raise HistoryHttpError(
                 response.status_code,
-                _history_error_envelope(response.status_code, response.content),
+                self._history_error_envelope(response.status_code, response.content),
             )
         return HistoryPage.from_api(response.json(), row_type)
 

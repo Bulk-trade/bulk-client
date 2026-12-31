@@ -104,10 +104,13 @@ struct CreateMarketArgs {
     /// Executor JSON5 file supplying funding defaults and pair overrides.
     #[arg(long)]
     executor_config: PathBuf,
+    /// Standalone liquidation policy (defaults to <config-dir>/liquidator.json5).
+    #[arg(long)]
+    liquidator_config: Option<PathBuf>,
     /// Omit the currency action when the underlier already exists on the exchange.
     #[arg(long)]
     skip_currency: bool,
-    /// Read executor config, validate, and print actions without a signer.
+    /// Read configuration, validate, and print actions without a signer.
     #[arg(long)]
     dry_run: bool,
 }
@@ -428,6 +431,58 @@ mod tests {
     }
 
     #[test]
+    fn market_proposal_uses_the_canonical_pair_for_every_policy() {
+        use bulk_sdk_core::config::ConfigAssets;
+        let config_dir = std::env::temp_dir().join(format!("bulk-xag-{}", std::process::id()));
+        for path in ConfigAssets::assets_under("securities")
+            .filter(|p| p.ends_with(".json5") || p.ends_with(".json"))
+        {
+            let path = path.as_ref();
+            let file = config_dir.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, ConfigAssets::get_text(path).unwrap()).unwrap();
+        }
+        for path in [
+            "models/volatility/XAG.json5",
+            "models/fairprice/XAG.json5",
+            "models/regime/XAG.json5",
+            "risk/XAG.csv",
+            "executor-mainnet.json5",
+            "liquidator.json5",
+        ] {
+            let file = config_dir.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, ConfigAssets::get_text(path).unwrap()).unwrap();
+        }
+        let args = CreateMarketArgs {
+            symbol: "XAG".into(),
+            executor_config: config_dir.join("executor-mainnet.json5"),
+            liquidator_config: None,
+            config_dir: config_dir.clone(),
+            skip_currency: true,
+            dry_run: true,
+        };
+        let actions = prepare_market_actions(&args, None).unwrap();
+        std::fs::remove_dir_all(config_dir).unwrap();
+        let [.., Action::ConfigFunding(funding), Action::AddMarket(market), Action::UpdateLiquidatorConfig(policy), Action::MarketAdmin(admin)] =
+            actions.as_slice()
+        else {
+            panic!("unexpected market proposal");
+        };
+        assert_eq!(funding.symbol, "SILVER-USD");
+        assert_eq!(market.symbol.as_ref(), "SILVER-USD");
+        assert_eq!(admin.symbol, market.symbol);
+        assert!(policy
+            .instruments
+            .iter()
+            .any(|entry| entry.symbol == "SILVER-USD"));
+        assert!(!policy
+            .instruments
+            .iter()
+            .any(|entry| entry.symbol == "XAG-USD"));
+    }
+
+    #[test]
     fn parses_create_bip1_without_signer_for_dry_run() {
         let cli = Cli::try_parse_from([
             "bulk-sdk",
@@ -534,12 +589,22 @@ fn prepare_market_actions(
             args.skip_currency,
         )?,
     };
+    let Some(Action::AddMarket(market)) = actions.last() else {
+        eyre::bail!("market proposal must end with AddMarket");
+    };
+    let symbol = market.symbol.clone();
+    let liquidator_path = args
+        .liquidator_config
+        .clone()
+        .unwrap_or_else(|| args.config_dir.join("liquidator.json5"));
     actions.push(market_liquidator_action(
-        &std::fs::read_to_string(&args.executor_config)?,
-        &format!("{}-USD", args.symbol),
+        &std::fs::read_to_string(&liquidator_path).map_err(|error| {
+            eyre::eyre!("failed to read {}: {error}", liquidator_path.display())
+        })?,
+        &symbol,
     )?);
     actions.push(Action::MarketAdmin(MarketAdmin {
-        symbol: format!("{}-USD", args.symbol).into(),
+        symbol,
         action: MarketAction::Suspend,
         price: None,
         meta: Default::default(),

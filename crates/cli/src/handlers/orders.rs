@@ -86,3 +86,26 @@ pub async fn handle_modify(
 
     submit_actions(api, submit, vec![action]).await
 }
+
+pub async fn handle_algo_order(
+    api: &mut BulkHttpClient,
+    args: crate::commands::AlgoOrderArgs,
+    submit: &SubmitOptions,
+    twap: bool,
+) -> eyre::Result<()> {
+    let payload = serde_json::json!({
+        "c": args.instrument, "b": args.side == Side::Buy, "sz": args.size,
+        "r": args.reduce_only, "i": args.iso, "max_duration": args.max_duration,
+        "periodicity": args.periodicity, "max_slippage": args.max_slippage,
+    });
+    let action = if twap {
+        let order: bulk_client::msgs::TWAPAlgoOrder = serde_json::from_value(payload)?;
+        order.validate()?;
+        Action::TWAPAlgoOrder(order)
+    } else {
+        let order: bulk_client::msgs::SweepAlgoOrder = serde_json::from_value(payload)?;
+        order.validate()?;
+        Action::SweepAlgoOrder(order)
+    };
+    submit_actions(api, submit, vec![action]).await
+}

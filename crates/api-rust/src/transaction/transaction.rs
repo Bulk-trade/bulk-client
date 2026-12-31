@@ -8,6 +8,8 @@ use std::str::FromStr;
 
 fn validate_nested_actions(action: &Action) -> eyre::Result<()> {
     match action {
+        Action::SweepAlgoOrder(order) => order.validate()?,
+        Action::TWAPAlgoOrder(order) => order.validate()?,
         Action::ExternalOrderState(report) if report.status as u8 >= 16 => {
             eyre::bail!("external reports require an SDK order status, not a conditional notification status");
         }
@@ -200,6 +202,73 @@ impl Transaction {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn algo_action_validation_boundaries_and_signature_binding() {
+        for name in ["sweepAlgoOrder", "twapAlgoOrder"] {
+            let base = serde_json::json!({(name): {"c":"BTC-USD", "b":true, "sz":"1", "r":true,
+                "max_duration":120, "periodicity":10}});
+            for (field, value, valid) in [
+                ("max_duration", serde_json::json!(60), false),
+                ("max_duration", serde_json::json!(61), true),
+                ("max_duration", serde_json::json!(899), true),
+                (
+                    "max_duration",
+                    serde_json::json!(900),
+                    name == "twapAlgoOrder",
+                ),
+                (
+                    "max_duration",
+                    serde_json::json!(86400),
+                    name == "twapAlgoOrder",
+                ),
+                ("max_duration", serde_json::json!(86401), false),
+                ("periodicity", serde_json::json!(9), false),
+                ("max_slippage", serde_json::json!(14.99), false),
+                ("max_slippage", serde_json::json!(15), true),
+            ] {
+                let mut json = base.clone();
+                json[name][field] = value;
+                let action: Action = serde_json::from_value(json).unwrap();
+                assert_eq!(
+                    Transaction::raw_signable_bytes(
+                        SignatureDomain::Devnet,
+                        Pubkey::default(),
+                        42,
+                        &[action]
+                    )
+                    .is_ok(),
+                    valid,
+                    "{name}: {field}"
+                );
+            }
+            let actions: Vec<Action> = vec![serde_json::from_value(base.clone()).unwrap()];
+            let original = Transaction::raw_signable_bytes(
+                SignatureDomain::Devnet,
+                Pubkey::default(),
+                42,
+                &actions,
+            )
+            .unwrap();
+            for (field, value) in [
+                ("max_duration", serde_json::json!(121)),
+                ("periodicity", serde_json::json!(11)),
+                ("max_slippage", serde_json::json!(15)),
+                ("r", serde_json::json!(false)),
+            ] {
+                let mut json = base.clone();
+                json[name][field] = value;
+                let changed = Transaction::raw_signable_bytes(
+                    SignatureDomain::Devnet,
+                    Pubkey::default(),
+                    42,
+                    &[serde_json::from_value(json).unwrap()],
+                )
+                .unwrap();
+                assert_ne!(original, changed, "{name}: {field}");
+            }
+        }
+    }
+
+    #[test]
     fn oracle_volumes_are_encoded_signed_and_clear_signed() {
         let signer =
             TransactionSigner::from_private_key("11111111111111111111111111111111").unwrap();
@@ -384,6 +453,65 @@ mod tests {
             };
             a.payload[0] ^= 1;
             assert!(!tx.verify(SignatureDomain::Devnet).unwrap());
+        }
+    }
+
+    #[test]
+    fn algo_actions_match_sdk_signing_clear_sign_and_order_ids() {
+        let fixtures: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/sdk-algo-vectors.json")).unwrap();
+        for vector in fixtures["vectors"].as_array().unwrap() {
+            let mut actions: Vec<Action> =
+                serde_json::from_value(vector["actions"].clone()).unwrap();
+            let actual = Transaction::raw_signable_bytes(
+                SignatureDomain::Devnet,
+                Pubkey::default(),
+                42,
+                &actions,
+            )
+            .unwrap();
+            let hex = actual
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>();
+            assert_eq!(
+                hex,
+                vector["signable_hex"].as_str().unwrap(),
+                "{}",
+                vector["name"]
+            );
+            let text = crate::transaction::ClearSignMessage::canonical_message(
+                SignatureDomain::Devnet,
+                Pubkey::default(),
+                42,
+                &actions,
+            )
+            .unwrap();
+            assert_eq!(
+                text,
+                vector["clear_sign"].as_str().unwrap(),
+                "{}",
+                vector["name"]
+            );
+            match &mut actions[0] {
+                Action::SweepAlgoOrder(order) => {
+                    order.meta.nonce = 42;
+                }
+                Action::TWAPAlgoOrder(order) => {
+                    order.meta.nonce = 42;
+                }
+                _ => unreachable!(),
+            }
+            assert_eq!(
+                actions[0].hash().to_string(),
+                vector["order_id"].as_str().unwrap()
+            );
+            let restored: Vec<Action> =
+                bincode::deserialize(&bincode::serialize(&actions).unwrap()).unwrap();
+            assert_eq!(
+                serde_json::to_value(restored).unwrap(),
+                serde_json::to_value(actions).unwrap()
+            );
         }
     }
 

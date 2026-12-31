@@ -56,3 +56,26 @@ fn parse_oid(s: &str) -> Result<Hash, String> {
     let raw = s.strip_prefix("oid=").unwrap_or(s);
     Hash::from_str(raw).map_err(|e| e.to_string())
 }
+
+/// Market-style parameters for a scheduled algo parent.
+#[derive(clap::Args, Debug)]
+pub struct AlgoOrderArgs {
+    pub side: Side,
+    /// Market symbol, e.g. BTC-USD.
+    pub instrument: String,
+    /// Parent quantity in base units; minimum notional is enforced by the server.
+    pub size: f64,
+    /// Parent duration in seconds: Sweep 61–899; TWAP 61–86400.
+    #[arg(long)]
+    pub max_duration: u32,
+    /// Seconds between slices, at least 10.
+    #[arg(long)]
+    pub periodicity: u32,
+    /// Per-slice slippage in bps, at least 15. Omit to use the security setting.
+    #[arg(long)]
+    pub max_slippage: Option<f64>,
+    #[arg(long)]
+    pub reduce_only: bool,
+    #[arg(long)]
+    pub iso: bool,
+}

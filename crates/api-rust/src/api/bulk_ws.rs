@@ -644,6 +644,38 @@ impl BulkWsClient {
             .ok_or_else(|| eyre::eyre!("empty response"))
     }
 
+    /// Submit a sweep parent; omitted slippage uses the security setting.
+    /// Security notional, projected slice, exposure and order-count checks run on the server.
+    pub async fn place_sweep_algo_order(
+        &self,
+        order: crate::msgs::SweepAlgoOrder,
+        account: Option<Pubkey>,
+        nonce: Option<u64>,
+    ) -> eyre::Result<Response> {
+        order.validate()?;
+        self.place_orders(vec![order.into()], account, nonce)
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| eyre::eyre!("empty response"))
+    }
+
+    /// Submit a twap parent; omitted slippage uses the security setting.
+    /// Security notional, projected slice, exposure and order-count checks run on the server.
+    pub async fn place_twap_algo_order(
+        &self,
+        order: crate::msgs::TWAPAlgoOrder,
+        account: Option<Pubkey>,
+        nonce: Option<u64>,
+    ) -> eyre::Result<Response> {
+        order.validate()?;
+        self.place_orders(vec![order.into()], account, nonce)
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| eyre::eyre!("empty response"))
+    }
+
     /// Place market order
     ///
     /// # Arguments

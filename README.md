@@ -68,7 +68,8 @@ codes schema 3, leaf conditionals schema 4, and liquidator configuration schema 
 ISO transfers, nonzero oracle volumes, rebates, and non-router rotation select
 schema 6. V13 risk policy, account enablement (`disabled` present, including false),
 router rotation, external reports, depth snapshots, and nonzero liquidation
-settlement costs select schema 7. Negative-zero extension fields count as nonzero bits.
+settlement costs, Sweep, and TWAP select schema 7.
+Negative-zero extension fields count as nonzero bits.
 Schemas 2–7 prefix their action layout with `u64::MAX_le || "bulk-actions" || schema_u8`;
 all signing payloads end with nonce, account, and network signature domain.
 
@@ -313,6 +314,42 @@ resp = client.place_orders([
 ])
 ```
 
+## Sweep and TWAP algo orders (V14)
+
+Rust exposes `msgs::SweepAlgoOrder` and `msgs::TWAPAlgoOrder`, plus
+`place_sweep_algo_order(order, account, nonce)` and
+`place_twap_algo_order(order, account, nonce)` on both HTTP and WebSocket clients.
+They can also be submitted through `place_tx` (HTTP) or `place_orders` (WebSocket).
+
+Both actions carry `symbol`, `is_buy`, `size`, `reduce_only`, `iso`, optional
+`builder_code`, `max_duration: u32`, `periodicity: u32`, and optional
+`max_slippage: f64`. Durations are seconds; slippage is basis points per slice.
+Omitted algo slippage uses the security's setting, rather than the market-order
+helper's 100 bps default. Explicit overrides must be finite and at least 15 bps.
+Sweep requires `60 < max_duration < 900`; TWAP allows
+`60 < max_duration <= 86400`. Both require `periodicity >= 10` and positive,
+finite size. `reduce_only` applies to every slice.
+
+The server also enforces parent notional **>= the security's `min_algo_notional`**
+(currently **$25,000** for Bulk perps), exposure limits, and order-count limits.
+TWAP additionally requires `parent_notional / ceil(max_duration / periodicity)
+>= $1,000`. These state-dependent checks remain authoritative on the server.
+
+Python uses the same actions through either client's existing `place_orders`:
+
+```python
+from bulk_api.common import Side
+from bulk_api.messages.trade import SweepAlgoOrder, TWAPAlgoOrder
+
+sweep = SweepAlgoOrder("BTC-USD", Side.BUY, 1.0,
+    max_duration=300, periodicity=10, max_slippage=15)
+twap = TWAPAlgoOrder("BTC-USD", Side.SELL, 1.0,
+    max_duration=3600, periodicity=120, reduce_only=True)
+
+response = http_client.place_orders([sweep])
+responses = await ws_client.place_orders([twap])
+```
+
 ## CLI
 
 The `bulk` CLI wraps the Rust SDK for quick terminal trading:
@@ -323,6 +360,12 @@ bulk place Buy BTC-USD 0.01@95000 --tif GTC
 
 # Place a market order
 bulk place Sell ETH-USD 1.0
+
+# Sweep remaining quantity every 10 seconds for up to 5 minutes
+bulk sweep Buy BTC-USD 1 --max-duration 300 --periodicity 10 --max-slippage 15
+
+# TWAP an existing position over one hour; use the security slippage default
+bulk twap Sell BTC-USD 1 --max-duration 3600 --periodicity 120 --reduce-only
 
 # Cancel a specific order
 bulk cancel BTC-USD <order-id>
@@ -401,7 +444,7 @@ wire ordinal 70.
 
 ## V13 action compatibility
 
-This branch targets SDK V14 `22f5fa1d1f928258c9e976dedb11a1f1f0115f45`. Transactions
+This branch targets SDK V14 `54238000db35f97f096ce1e7dabe21e3ba5b2599`. Transactions
 have no explicit release version; their actions determine the signing schema.
 
 | Action | V13 change |

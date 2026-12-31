@@ -173,7 +173,7 @@ class TransactionSigner:
         for action in actions:
             kind, value = next(iter(action.items()))
             needed = 0
-            if (kind in ("risk", "externalFill", "externalOrderState", "depthSnapshot")
+            if (kind in ("risk", "externalFill", "externalOrderState", "depthSnapshot", "sweepAlgoOrder", "twapAlgoOrder")
                     or kind == "userAdmin" and value.get("disabled") is not None
                     or kind == "rotate" and value.get("category") == "router"
                     or kind == "liq" and any(struct.pack("<d", float(i.get("settlement_cost", 0))) != bytes(8) for i in value.get("instruments", []))):
@@ -204,6 +204,21 @@ class TransactionSigner:
         if schema is None:
             schema = TransactionSigner.required_schema([action])
         match action:
+            case {"sweepAlgoOrder": order} | {"twapAlgoOrder": order}:
+                if schema < 7:
+                    raise ValueError("algo orders require schema 7")
+                return b''.join([
+                    TransactionSigner.write_u32(75 if "sweepAlgoOrder" in action else 76),
+                    TransactionSigner.write_string(order['c']),
+                    TransactionSigner.write_bool(order['b']),
+                    TransactionSigner.write_fixedpoint(order['sz']),
+                    TransactionSigner.write_bool(order['r']),
+                    TransactionSigner.write_bool(order.get('i', False)),
+                    TransactionSigner.write_builder_code(order.get('builderCode')) or b'\x00',
+                    TransactionSigner.write_u32(order['max_duration']),
+                    TransactionSigner.write_u32(order['periodicity']),
+                    TransactionSigner.write_optional_fixedpoint(order.get('max_slippage')),
+                ])
             case {"m": order}:
                 if "commission" in order:
                     raise ValueError("use builderCode")

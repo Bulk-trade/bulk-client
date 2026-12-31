@@ -21,7 +21,7 @@ from bulk_api.messages import SubscriptionRequest
 from bulk_api.messages.account import AccountSnapshot, Margin, \
     LeverageSetting, MarginUpdate, PositionUpdate, OrderState
 from bulk_api.messages.md import Ticker, Trade, L2Snapshot, L2Delta, Candle
-from bulk_api.messages.trade import ApproveBuilderCode, OrderResponse, Fill, CancelOrder, LimitOrder, CancelAll, MarketOrder, OraclePrice, RevokeBuilderCode
+from bulk_api.messages.trade import ApproveBuilderCode, OrderResponse, Fill, CancelOrder, LimitOrder, CancelAll, MarketOrder, SweepAlgoOrder, TWAPAlgoOrder, OraclePrice, RevokeBuilderCode
 from bulk_api.messages.trade import DEFAULT_MARKET_SLIPPAGE_BPS
 from bulk_api.data import OrderBook
 from bulk_api.common import Topic
@@ -355,7 +355,7 @@ class BulkWebSocketClient:
 
     async def place_orders(
         self,
-        actions: List[Union[LimitOrder|MarketOrder|CancelAll|CancelOrder|ApproveBuilderCode|RevokeBuilderCode]],
+        actions: List[Union[LimitOrder|MarketOrder|SweepAlgoOrder|TWAPAlgoOrder|CancelAll|CancelOrder|ApproveBuilderCode|RevokeBuilderCode]],
         timeout: Optional[float] = None,
         nonce: Optional[int] = None,
     ) -> List[OrderResponse]:
@@ -1133,7 +1133,7 @@ class BulkWebSocketClient:
 
     @staticmethod
     def _check_responses(
-        actions: List[Union[LimitOrder|MarketOrder|CancelAll|CancelOrder|OraclePrice]],
+        actions: List[Union[LimitOrder|MarketOrder|SweepAlgoOrder|TWAPAlgoOrder|CancelAll|CancelOrder|OraclePrice]],
         responses: List[OrderResponse]
     ):
         """

@@ -29,7 +29,7 @@ use crate::handlers::multisig::{
     handle_create_multisig, handle_multisig_approve, handle_multisig_cancel,
     handle_multisig_execute, handle_multisig_reject, handle_update_multisig_policy,
 };
-use crate::handlers::orders::{handle_modify, handle_place};
+use crate::handlers::orders::{handle_algo_order, handle_modify, handle_place};
 use crate::handlers::risk::{
     handle_account_policy, handle_funding_config, handle_liquidator_config, handle_risk_config,
     handle_rotate, handle_user_admin,
@@ -123,6 +123,12 @@ enum Command {
     /// Example: bulk place Buy BTC-USD 1.3@70000 --tif GTC
     /// Example: bulk place Sell ETH-USD 2.0   (market)
     Place(PlaceArgs),
+
+    /// Sweep available liquidity in periodic IOC slices.
+    Sweep(crate::commands::AlgoOrderArgs),
+
+    /// Spread a parent order across periodic IOC slices.
+    Twap(crate::commands::AlgoOrderArgs),
 
     /// Change the size of a resting order.
     ///
@@ -475,6 +481,8 @@ async fn main() -> eyre::Result<()> {
         Command::Faucet(args) => handle_faucet(&mut api, args, &submit).await,
 
         // Orders
+        Command::Sweep(args) => handle_algo_order(&mut api, args, &submit, false).await,
+        Command::Twap(args) => handle_algo_order(&mut api, args, &submit, true).await,
         Command::Place(args) => handle_place(&mut api, args, &submit).await,
         Command::Modify(args) => handle_modify(&mut api, args, &submit).await,
         Command::Cancel(args) => handle_cancel(&mut api, args, &submit).await,
@@ -551,6 +559,36 @@ fn keypair_from_private_key(key_b58: &str) -> eyre::Result<Keypair> {
 mod tests {
     use super::*;
     use solana_signer::Signer;
+
+    #[test]
+    fn algo_commands_parse_market_parameters_and_seconds() {
+        for name in ["sweep", "twap"] {
+            let cli = Cli::try_parse_from([
+                "bulk",
+                name,
+                "buy",
+                "BTC-USD",
+                "1",
+                "--max-duration",
+                "120",
+                "--periodicity",
+                "10",
+                "--max-slippage",
+                "15",
+                "--reduce-only",
+                "--iso",
+            ])
+            .unwrap();
+            let args = match cli.command {
+                Command::Sweep(a) | Command::Twap(a) => a,
+                _ => unreachable!(),
+            };
+            assert_eq!(args.max_duration, 120);
+            assert_eq!(args.periodicity, 10);
+            assert_eq!(args.max_slippage, Some(15.0));
+            assert!(args.reduce_only && args.iso);
+        }
+    }
 
     #[test]
     fn v13_router_and_enablement_commands_parse() {

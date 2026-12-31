@@ -106,6 +106,8 @@ fn required_schema(actions: &[Action]) -> u8 {
             | Action::ExternalFill(_)
             | Action::ExternalOrderState(_)
             | Action::DepthSnapshot(_)
+            | Action::SweepAlgoOrder(_)
+            | Action::TWAPAlgoOrder(_)
             | Action::ConfigHaircutMatrix(_) => 7,
             Action::UserAdmin(action) if action.disabled.is_some() => 7,
             Action::Rotate(action)
@@ -878,6 +880,8 @@ impl serde::Serialize for CommissionSignableAction<'_> {
             | Action::ExternalFill(_)
             | Action::ExternalOrderState(_)
             | Action::DepthSnapshot(_)
+            | Action::SweepAlgoOrder(_)
+            | Action::TWAPAlgoOrder(_)
             | Action::ConfigHaircutMatrix(_) => Err(serde::ser::Error::custom(
                 "post-V11 action requires framed signing",
             )),

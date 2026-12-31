@@ -60,6 +60,8 @@ def load_http():
         "LimitOrder",
         "CancelOrder",
         "MarketOrder",
+        "SweepAlgoOrder",
+        "TWAPAlgoOrder",
         "CancelAll",
         "RevokeBuilderCode",
     ):
