@@ -1862,7 +1862,11 @@ mod tests {
             .expect("an unknown status must send an error")
             .unwrap();
         assert_eq!(error["status"], "notYetKnown");
-        assert_eq!(client.open_orders(None).await.unwrap().len(), 1);
+        let retained = client.account_rx.borrow().clone();
+        assert_eq!(retained.open_orders.len(), 1);
+        assert!(retained.open_orders.contains_key("order-1"));
+        assert!(retained.open_orders_stale);
+        assert!(client.open_orders(None).await.is_err());
         client.shutdown().await;
         server.await.unwrap();
     }
