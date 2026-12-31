@@ -8,13 +8,14 @@ import json
 import logging
 import time
 from argparse import Action
+from collections import deque
 from typing import Dict, List, Optional, Callable, Any, Set, Union
 from enum import Enum
 
 import websockets
 from websockets.asyncio.client import ClientConnection, connect as ws_connect
 
-from bulk_api.common import Side, TimeInForce, LoggingWebSocket
+from bulk_api.common import OrderStatus, Side, TimeInForce, LoggingWebSocket
 from bulk_api.common.inventory import Inventory, Pnl
 from bulk_api.common.signer import SignatureDomain, TransactionSigner
 from bulk_api.messages import SubscriptionRequest
@@ -123,6 +124,8 @@ class BulkWebSocketClient:
 
         # Tasks
         self.receive_task: Optional[asyncio.Task] = None
+        self._error_task: Optional[asyncio.Task] = None
+        self._queued_errors = deque(maxlen=32)
 
         # Install handlers
         for etype, handler in handlers.items() if handlers is not None else {}:
@@ -194,6 +197,11 @@ class BulkWebSocketClient:
                 await self.receive_task
             except asyncio.CancelledError:
                 pass
+
+        self._queued_errors.clear()
+        if self._error_task and self._error_task is not asyncio.current_task():
+            self._error_task.cancel()
+            await asyncio.gather(self._error_task, return_exceptions=True)
 
         if self.ws:
             await self.ws.close()
@@ -328,6 +336,8 @@ class BulkWebSocketClient:
         }
         tx = self.signer.sign_transaction(tx, self.signature_domain)
 
+        # Even a fire-and-forget post can receive a refusal. Never reuse an order's ID.
+        self.request_id += 1
         # Build WebSocket request
         request = {
             "method": "post",
@@ -338,7 +348,6 @@ class BulkWebSocketClient:
             "id": self.request_id
         }
 
-        # Create future for this request
         try:
             sjson = json.dumps(request)
             self.logger.debug(f"Sending request: {sjson}")
@@ -420,12 +429,12 @@ class BulkWebSocketClient:
             return responses
         except asyncio.TimeoutError:
             self.logger.error(f"Order request {request_id} timed out")
-            self.pending_requests.pop(request_id, None)
             raise
         except Exception as e:
             self.logger.error(f"Order placement error: {e}")
-            self.pending_requests.pop(request_id, None)
             raise
+        finally:
+            self.pending_requests.pop(request_id, None)
 
     async def place_limit_order(
         self,
@@ -1073,39 +1082,29 @@ class BulkWebSocketClient:
     async def _handle_post_response(self, data: Dict):
         """Handle response to order placement/cancellation"""
         request_id = data.get("id")
-        response_data = data.get("data", {})
-        payload = response_data.get("payload", {})
-        status = payload.get("status")
-
-        # Check if this is a pending request
         future = self.pending_requests.pop(request_id, None)
-
-        if status != "ok":
-            self.logger.error(f"Order request failed: {response_data}")
-            if future and not future.done():
-                # Set exception on future
-                future.set_exception(RuntimeError(f"Order request failed: {response_data}"))
-            await self._emit_event(Topic.ERROR, response_data)
-        else:
-            # Parse order responses
-            self.logger.debug(f"Received response: {data}")
-            try:
-                order_responses = OrderResponse.from_api(data)
-            except Exception as error:
-                message = (
-                    f"Cannot read the answer to request {request_id} ({error}). "
-                    "Its orders may have been executed: check open orders and fills before "
-                    f"sending them again. Answer: {response_data}"
-                )
-                self.logger.error(message)
+        response_data = data.get("data")
+        try:
+            status = response_data["payload"]["status"]
+            if status == "ok":
+                results = OrderResponse.from_api(data)
                 if future and not future.done():
-                    future.set_exception(RuntimeError(message))
-                await self._emit_event(Topic.ERROR, response_data)
+                    future.set_result(results)
                 return
+            if status != "error":
+                raise ValueError(f"Unknown action result {status!r}")
+            message = f"Order request failed: {response_data}"
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            message = (
+                f"Cannot read the answer to request {request_id} ({error}). "
+                "Its orders may have been executed: check open orders and fills before "
+                f"sending them again. Answer: {response_data}"
+            )
 
-            # Resolve the future if it exists
-            if future and not future.done():
-                future.set_result(order_responses)
+        if future and not future.done():
+            future.set_exception(RuntimeError(message))
+        self.logger.error(message)
+        await self._emit_event(Topic.ERROR, response_data)
 
     async def _handle_error_response(self, data: Dict):
         """
@@ -1125,8 +1124,24 @@ class BulkWebSocketClient:
 
         await self._emit_event(Topic.ERROR, error_data)
 
+    async def _drain_errors(self):
+        while self._queued_errors:
+            await self._call_handlers(Topic.ERROR, self._queued_errors.popleft())
+
     async def _emit_event(self, event_type: Topic, event_data: Any):
-        """Emit an event to registered handlers"""
+        """Let an async error handler await another request on this same connection."""
+        if event_type == Topic.ERROR and any(
+            asyncio.iscoroutinefunction(h) for h in self.handlers.get(event_type, ())
+        ):
+            if len(self._queued_errors) == self._queued_errors.maxlen:
+                self.logger.warning("Slow error handler: discarding oldest error notification")
+            self._queued_errors.append(event_data)
+            if self._error_task is None or self._error_task.done():
+                self._error_task = asyncio.create_task(self._drain_errors())
+            return
+        await self._call_handlers(event_type, event_data)
+
+    async def _call_handlers(self, event_type: Topic, event_data: Any):
         if event_type in self.handlers:
             for handler in self.handlers[event_type]:
                 try:
@@ -1165,5 +1180,7 @@ class BulkWebSocketClient:
             action_oid = action.order_id()
 
             # A refusal can come without an order id.
-            if action_oid and oid and oid not in oids:
+            if oid is None and (response.is_error() or response.status == OrderStatus.CANCEL_REJECT):
+                continue
+            if action_oid and (not oid or oid not in oids):
                 raise RuntimeError(f"Response {i}, non-matching {oid} , response: {response}, action: {action}")

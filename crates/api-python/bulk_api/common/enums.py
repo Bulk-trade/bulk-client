@@ -76,18 +76,24 @@ class OrderStatus(Enum):
 
     def is_terminal(self) -> bool:
         """Determine if the order is terminal or not"""
+        if self is OrderStatus.ERROR:
+            return True
         if self in (OrderStatus.MODIFIED, OrderStatus.PENDING):
             return False
         return self.value > OrderStatus.WORKING.value
 
     def is_cancelled(self) -> bool:
         """Determine if the order is cancelled or not"""
+        if self is OrderStatus.ERROR:
+            return False
         if self in (OrderStatus.CANCELLED_INSUFFICIENT_BUDGET, OrderStatus.EXPIRED, OrderStatus.SIBLING_CANCELLED):
             return True
         return self.value >= OrderStatus.CANCELLED.value and self.value <= OrderStatus.CANCELLED_REDUCEONLY.value
 
     def is_placed(self) -> bool:
         """Determine if the order was placed or not"""
+        if self is OrderStatus.ERROR:
+            return False
         if self is OrderStatus.MODIFIED:
             return True
         return self.value > OrderStatus.NONE.value and self.value < OrderStatus.CANCEL_PENDING.value
