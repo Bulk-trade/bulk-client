@@ -59,7 +59,7 @@ async def answer(socket, request_id, data):
 
 
 def action(*rows):
-    return {"type": "action", "payload": payload(rows)}
+    return {"type": "action", "payload": payload(list(rows))}
 
 
 class OrderReplyHandling(unittest.IsolatedAsyncioTestCase):
