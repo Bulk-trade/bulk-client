@@ -384,6 +384,8 @@ await client.subscribe_account(signer.public_key)
 
 Register a callback for any `Topic`. Both plain functions and `async def`
 coroutines are accepted. Async order and error handlers run in separate tasks.
+Handlers for all other topics run on the reader. Hand trading work to a separate
+task instead of awaiting a post reply from those handlers.
 Each topic preserves its own callback order. Keep handlers short. When the order
 queue fills, the client still applies the update and processes post replies.
 It skips the excess callback, sets `open_orders_stale`, logs a warning and emits
@@ -461,19 +463,12 @@ async def main():
     await client.subscribe_orderbook_snapshot("BTC-USD", nlevels=5)
     await client.subscribe_orderbook_delta("BTC-USD")
 
-    # React to every ticker — place a bid 10 bps below mid
-    async def on_ticker(ticker):
-        if ticker.symbol != "BTC-USD":
-            return
-        bid = ticker.mark_price * 0.999
-        try:
-            resp = await client.place_limit_order(
-                "BTC-USD", Side.BUY, bid, 0.01,
-                time_in_force=TimeInForce.ALO,
-            )
-            print(f"Resting bid @ {bid:.1f} → order_id={resp.order_id}")
-        except Exception as e:
-            print(f"Order error: {e}")
+    # Ticker callbacks run on the reader. Hand the first quote to the trading task.
+    quotes = asyncio.Queue(maxsize=1)
+
+    def on_ticker(ticker):
+        if ticker.symbol == "BTC-USD" and not quotes.full():
+            quotes.put_nowait(ticker.mark_price)
 
     async def on_fill(fill):
         pnl = client.get_pnl()
@@ -482,13 +477,15 @@ async def main():
     client.on(Topic.TICKER, on_ticker)
     client.on(Topic.FILL, on_fill)
 
-    # Keep running until interrupted
+    # Submit one bid outside the reader so the client can receive its reply.
     try:
-        await asyncio.sleep(float("inf"))
-    except asyncio.CancelledError:
-        pass
+        mark = await quotes.get()
+        resp = await client.place_limit_order(
+            "BTC-USD", Side.BUY, mark * 0.999, 0.01,
+            time_in_force=TimeInForce.ALO,
+        )
+        print(resp.status, resp.order_id)
     finally:
-        await client.cancel_all()
         await client.disconnect()
 
 asyncio.run(main())

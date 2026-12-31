@@ -162,7 +162,9 @@ This is particularly useful for:
   transaction, with no window where neither order is live.
 
 ```rust
-use bulk_sdk::{Action, LimitOrder, CancelOrder, ActionMeta, Side, TimeInForce};
+use bulk_client::common::tif::TimeInForce;
+use bulk_client::msgs::{CancelOrder, LimitOrder};
+use bulk_client::transaction::{Action, ActionMeta};
 use std::sync::Arc;
 
 // --- Ladder: three limit buys at different price levels ---
@@ -177,6 +179,7 @@ let actions: Vec<Action> = [94_000.0, 93_000.0, 92_000.0]
             tif: TimeInForce::GTC,
             reduce_only: false,
             iso: false,
+            builder_code: None,
             meta: ActionMeta::default(),  // client fills this in before signing
         })
     })
@@ -207,6 +210,7 @@ let new_order = Action::LimitOrder(LimitOrder {
     tif: TimeInForce::GTC,
     reduce_only: false,
     iso: false,
+    builder_code: None,
     meta: ActionMeta::default(),
 });
 
@@ -231,7 +235,7 @@ Pass `None` for both in normal usage.
 
 ### Convenience wrappers
 
-These are thin wrappers around `place_tx` for the most common cases. Each builds
+These are thin wrappers around `place_orders` for the most common cases. Each builds
 exactly one action, sends it, and returns the single `Response`.
 
 #### Limit order
@@ -455,7 +459,7 @@ client.on(Topic::Status, |event| {
 
 ## 5. The `Response` Type
 
-Every trading method returns a `Response` (or `Vec<Response>` for `place_tx`).
+Every trading method returns a `Response` (or `Vec<Response>` for `place_orders`).
 
 ```rust
 pub struct Response {
