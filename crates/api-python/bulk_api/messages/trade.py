@@ -678,8 +678,11 @@ class OrderResponse:
                     responses.append(cls(order_id=None, status=OrderStatus.ERROR, message=body.get("reason"), meta=body))
                 case _:
                     status = OrderStatus.from_string(status_key)
+                    oid = body.get("oid")
+                    if status.is_placed() and (not isinstance(oid, str) or not oid.strip()):
+                        raise ValueError(f"Missing order ID for {status_key} in {data!r}")
                     responses.append(cls(
-                        order_id=body.get("oid"),
+                        order_id=oid,
                         status=status,
                         message=None,
                         meta=body

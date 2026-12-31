@@ -110,6 +110,8 @@ class BulkWebSocketClient:
 
         # Open orders tracking
         self.open_orders: Dict[str, OrderState] = {}
+        # An unreadable update can leave the last known order in this map.
+        self.open_orders_stale = False
 
         # Account state - uses your typed classes
         self.account_snapshot: Optional[AccountSnapshot] = None
@@ -126,6 +128,8 @@ class BulkWebSocketClient:
         self.receive_task: Optional[asyncio.Task] = None
         self._error_task: Optional[asyncio.Task] = None
         self._queued_errors = deque(maxlen=32)
+        self._order_task: Optional[asyncio.Task] = None
+        self._queued_orders = asyncio.Queue(maxsize=32)
 
         # Install handlers
         for etype, handler in handlers.items() if handlers is not None else {}:
@@ -199,9 +203,12 @@ class BulkWebSocketClient:
                 pass
 
         self._queued_errors.clear()
-        if self._error_task and self._error_task is not asyncio.current_task():
-            self._error_task.cancel()
-            await asyncio.gather(self._error_task, return_exceptions=True)
+        for task in (self._error_task, self._order_task):
+            if task and task is not asyncio.current_task():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        while not self._queued_orders.empty():
+            self._queued_orders.get_nowait()
 
         if self.ws:
             await self.ws.close()
@@ -919,7 +926,8 @@ class BulkWebSocketClient:
         Handle account snapshot
         Emits: AccountSnapshot object
         """
-        # Parse using AccountSnapshot.from_api
+        # A failed replacement must not make an older map look current.
+        self.open_orders_stale = True
         snapshot = AccountSnapshot.from_api(data)
 
         # Store state
@@ -954,6 +962,7 @@ class BulkWebSocketClient:
         self.open_orders.clear()
         for order in snapshot.open_orders:
             self.open_orders[order.order_id] = order
+        self.open_orders_stale = "openOrders" not in data
 
         self.leverage_settings.clear()
         for lev in snapshot.leverage_settings:
@@ -1018,8 +1027,9 @@ class BulkWebSocketClient:
         """
         try:
             state = OrderState.from_api(data)
-        except ValueError as error:
-            # An unknown status can belong to a live order, so open_orders keeps what it has
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            # Keep the last known state even when an error handler falls behind.
+            self.open_orders_stale = True
             self.logger.error(f"Cannot read an order update ({error}): {data}")
             await self._emit_event(Topic.ERROR, data)
             return
@@ -1089,7 +1099,13 @@ class BulkWebSocketClient:
             if status == "ok":
                 results = OrderResponse.from_api(data)
                 if future and not future.done():
+                    if not results:
+                        raise ValueError("Empty action response")
                     future.set_result(results)
+                elif any(result.is_error() for result in results):
+                    # An oracle post has no waiting caller. Keep the ID with its refusal.
+                    self.logger.error("Post %s was refused: %s", request_id, response_data)
+                    await self._emit_event(Topic.ERROR, data)
                 return
             if status != "error":
                 raise ValueError(f"Unknown action result {status!r}")
@@ -1128,18 +1144,28 @@ class BulkWebSocketClient:
         while self._queued_errors:
             await self._call_handlers(Topic.ERROR, self._queued_errors.popleft())
 
+    async def _drain_orders(self):
+        while not self._queued_orders.empty():
+            await self._call_handlers(Topic.ORDER, self._queued_orders.get_nowait())
+
     async def _emit_event(self, event_type: Topic, event_data: Any):
-        """Let an async error handler await another request on this same connection."""
-        if event_type == Topic.ERROR and any(
+        """Keep the reader free when order or error handlers await a post reply."""
+        if event_type not in (Topic.ORDER, Topic.ERROR) or not any(
             asyncio.iscoroutinefunction(h) for h in self.handlers.get(event_type, ())
         ):
+            await self._call_handlers(event_type, event_data)
+        elif event_type == Topic.ORDER:
+            # Preserve order updates. If the consumer stalls, apply backpressure
+            # instead of letting an error burst evict order notifications.
+            await self._queued_orders.put(event_data)
+            if self._order_task is None or self._order_task.done():
+                self._order_task = asyncio.create_task(self._drain_orders())
+        else:
             if len(self._queued_errors) == self._queued_errors.maxlen:
                 self.logger.warning("Slow error handler: discarding oldest error notification")
             self._queued_errors.append(event_data)
             if self._error_task is None or self._error_task.done():
                 self._error_task = asyncio.create_task(self._drain_errors())
-            return
-        await self._call_handlers(event_type, event_data)
 
     async def _call_handlers(self, event_type: Topic, event_data: Any):
         if event_type in self.handlers:
@@ -1172,15 +1198,16 @@ class BulkWebSocketClient:
         """
         Check if any of the responses have oid's that don't match up
         """
-        oids = set([x.order_id() for x in actions])
+        # One action may produce several events. A position in the reply is
+        # not an index into the submitted actions.
+        oids = {x.order_id() for x in actions}
+        if None in oids:
+            return
         for i, response in enumerate(responses):
             oid = response.order_id
-
-            action = actions[i]
-            action_oid = action.order_id()
 
             # A refusal can come without an order id.
             if oid is None and (response.is_error() or response.status == OrderStatus.CANCEL_REJECT):
                 continue
-            if action_oid and (not oid or oid not in oids):
-                raise RuntimeError(f"Response {i}, non-matching {oid} , response: {response}, action: {action}")
+            if not oid or oid not in oids:
+                raise RuntimeError(f"Response {i}, non-matching {oid}, response: {response}")
