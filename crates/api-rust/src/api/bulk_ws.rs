@@ -1989,6 +1989,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancel_refusals_and_negative_acks_are_errors() {
+        let (client, mut socket) = local_pair(8).await;
+        for data in [
+            json!({"type": "action", "payload": {"status": "ok", "response": {
+                "data": {"statuses": [{"cancelAllRejected": {"reason": "denied"}}]}
+            }}}),
+            json!({"type": "action", "payload": {"status": "ok", "response": {
+                "data": {"statuses": [{"cancelOneRejected": {"message": "denied"}}]}
+            }}}),
+            json!({"type": "ack", "ok": false, "message": "denied"}),
+        ] {
+            let cancel = client.cancel_all(vec!["BTC-USD".into()], None, None);
+            let respond = async {
+                let frame = socket.next().await.unwrap().unwrap();
+                let request: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+                let reply = json!({"type": "post", "id": request["id"], "data": data});
+                socket
+                    .send(Message::Text(reply.to_string().into()))
+                    .await
+                    .unwrap();
+            };
+            let (response, ()) = tokio::join!(cancel, respond);
+            let response = response.unwrap();
+            assert!(response.is_error());
+            assert_eq!(response.message.as_deref(), Some("denied"));
+        }
+        client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn unknown_order_invalidates_watch_without_a_callback() {
+        let (mut client, mut socket) = local_pair(8).await;
+        for status in ["working", "notYetKnown"] {
+            let row = json!({"type": "account", "data": {
+                "type": "orderUpdate", "status": status, "ot": "limit", "tif": "gtc",
+                "sym": "BTC-USD", "oid": "one", "px": 100.0, "origSz": 2.0, "sz": 2.0,
+                "fillSz": 0.0, "vwap": 0.0, "r": false, "mk": true, "ts": 7
+            }});
+            socket
+                .send(Message::Text(row.to_string().into()))
+                .await
+                .unwrap();
+            let state = time::timeout(Duration::from_secs(2), client.wait_account_changed())
+                .await
+                .expect("an unknown order must invalidate the watch")
+                .unwrap();
+            assert!(state.open_orders.contains_key("one"));
+            assert_eq!(state.open_orders_stale, status != "working");
+        }
+        assert!(client.open_orders(None).await.is_err());
+        client.shutdown().await;
+    }
+
+    #[tokio::test]
     async fn cancel_all_reports_a_transaction_refusal() {
         let (client, mut socket) = local_pair(8).await;
         let cancel = client.cancel_all(vec!["BTC-USD".into()], None, None);
