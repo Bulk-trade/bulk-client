@@ -155,6 +155,8 @@ class OrderReplyHandling(unittest.IsolatedAsyncioTestCase):
             await answer(socket, second, action({"cancelled": {"oid": "two"}}))
             self.assertEqual((await task)[0].status, OrderStatus.FILLED)
             self.assertEqual((await asyncio.wait_for(cancelled, 2)).status, OrderStatus.CANCELLED)
+            # Acknowledging the cancellation does not finish the queued callbacks.
+            await asyncio.wait_for(client._order_task, 2)
             self.assertEqual(delivered, [str(i) for i in range(33)])
             self.assertEqual([e["oid"] for e in errors], ["33"])
             self.assertEqual(errors[0]["type"], "orderCallbackOverflow")
@@ -392,3 +394,22 @@ class OrderReplyHandling(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.open_orders["one"].side, Side.SELL)
         self.assertEqual(client.open_orders["one"].size, 2.0)
         self.assertEqual(len(errors), 1)
+
+    async def test_cancelling_order_worker_stops_queued_delivery(self):
+        started = asyncio.Event()
+        seen = []
+
+        async def hold(state):
+            seen.append(state.order_id)
+            if state.order_id == "one":
+                started.set()
+                await asyncio.Event().wait()
+
+        client = BulkWebSocketClient(handlers={Topic.ORDER: hold})
+        row = {"sym": "BTC-USD", "sz": 2.0, "status": "working"}
+        await client._handle_order_update({**row, "oid": "one"})
+        await asyncio.wait_for(started.wait(), 1)
+        await client._handle_order_update({**row, "oid": "two"})
+        client._order_task.cancel()
+        await asyncio.gather(client._order_task, return_exceptions=True)
+        self.assertEqual(seen, ["one"])
