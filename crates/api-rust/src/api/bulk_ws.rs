@@ -1338,7 +1338,9 @@ impl Actor {
                 match serde_json::from_value::<Vec<OrderState>>(data["openOrders"].clone()) {
                     Err(e) => {
                         self.account_state.open_orders_stale = true;
-                        error!("account snapshot: invalid openOrders ({e}); retaining previous orders");
+                        error!(
+                            "account snapshot: invalid openOrders ({e}); retaining previous orders"
+                        );
                         self.emit(Topic::Error, &Event::Error(data.clone()));
                     }
                     Ok(orders) => {
