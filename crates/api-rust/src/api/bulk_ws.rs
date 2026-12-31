@@ -1989,7 +1989,10 @@ mod tests {
             .on(Topic::Order, move |_| {
                 if entered.send(()).is_ok() {
                     tokio::task::block_in_place(|| {
-                        wait.lock().unwrap().recv_timeout(Duration::from_secs(10)).unwrap();
+                        wait.lock()
+                            .unwrap()
+                            .recv_timeout(Duration::from_secs(10))
+                            .unwrap();
                     });
                 }
             })
